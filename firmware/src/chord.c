@@ -72,6 +72,10 @@ static uint32_t chord_tones(const track_t *t, uint32_t mode, int32_t *root, int3
  * is OFF, on a kit, or for MONO / LEGATO / UNISON (their chord's root) */
 static uint32_t chord_make(const track_t *t, uint32_t root, uint8_t *out, int32_t *rp, uint16_t *maskp)
 {
+#if FELUCCA_SAMPLER_ONLY
+    (void)t;out[0]=(uint8_t)root;*rp=(int32_t)root;*maskp=0;return 1;
+#else
+
     int32_t iv[CHORD_MAX + 1u], r = (int32_t)root, x;
     uint32_t mode = (uint32_t)t->p[P_CHRD], n, i, j, m = 0;
     uint16_t mask = 0;
@@ -134,11 +138,17 @@ static uint32_t chord_make(const track_t *t, uint32_t root, uint8_t *out, int32_
         return 1;
     }
     return m;
+
+#endif
 }
 
 /* chord_make for a note played now: a chord is kept in chord_last (the CHORD page shows it) */
 static uint32_t chord_build(track_t *t, uint32_t root, uint8_t *out)
 {
+#if FELUCCA_SAMPLER_ONLY
+    (void)t;out[0]=(uint8_t)root;return 1;
+#else
+
     int32_t r;
     uint16_t mask;
     uint32_t m = chord_make(t, root, out, &r, &mask), i, k = trk_index(t);
@@ -151,6 +161,8 @@ static uint32_t chord_build(track_t *t, uint32_t root, uint8_t *out)
         chord_last[k].gen++;
     }
     return m;
+
+#endif
 }
 
 /* a chord's name from its root and tones (bit i: i semitones above the root): "C", "Cm7", "F#m7b5", "Gsus4",

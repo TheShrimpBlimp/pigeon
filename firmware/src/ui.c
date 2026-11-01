@@ -370,9 +370,9 @@ static void pigeon_ui_guard(void)
     if (song.sel>=SAMPLER_PARTS) {song.sel=0;ui.force=1;}
     if (!ui.home || ui.page>=NPAGES) {ui.home=1;ui.page=0;ui.plk_src=0;ui.entry_open=0;ui.force=1;}
     for(uint32_t id=0;id<1u+FELUCCA_KO_DUAL;id++)
-        if(ko_scratch[id].on && (ko.view!=30 || song.sel!=(id?2u:0u) || song.rec || song.playing))ko_scratch_stop(&trk[id?2:0]);
+        if(FELUCCA_KO_SCRATCH && ko_scratch[id].on && (ko.view!=30 || song.sel!=(id?2u:0u) || song.rec || song.playing))ko_scratch_stop(&trk[id?2:0]);
     if (song.sel==1 && (ko.view==29 || ko.view==30)) {ko.view=0;ui.force=1;}
-    if (ko.view>=KO_VIEW_COUNT) {ko.view=0;ui.force=1;}
+    if (ko.view>=KO_VIEW_COUNT || (!FELUCCA_KO_SCRATCH && ko.view==30)) {ko.view=0;ui.force=1;}
     if ((ui.layer && !layer_supported(ui.layer)) || (ui.lock && !layer_supported(ui.lock))) {ui.layer=ui.lock=ui.ly=0;ui.force=1;}
 #endif
 }
@@ -837,7 +837,9 @@ static uint32_t track_sig(const track_t *t)      /* the sound (an FM6 track's pa
 {
     uint8_t id[3] = {t->eng_req, t->preset, t->user};
     uint32_t h = fnv(fnv(steps_sig(t), t->p, sizeof t->p), id, 3), k = trk_index(t);
+#if !FELUCCA_SAMPLER_ONLY
     h = fnv(h, fm6_patch[k], sizeof fm6_patch[k]); /* (a patch the editor sent between two loads) */
+#endif
     for (uint32_t j = 0; j < motion.count; j++)
         if ((motion.event[j].place >> 6) == k) h = fnv(h, &motion.event[j], sizeof motion.event[j]);
     return h ^ ((motion.on >> k) & 1u);
@@ -928,8 +930,10 @@ static void load_begin(track_t *t, uint32_t what)
     undo.user = t->user;
     memcpy(undo.p, t->p, sizeof undo.p);
     memcpy(undo.step, t->step, sizeof undo.step);
+#if !FELUCCA_SAMPLER_ONLY
     memcpy(undo.fm6, fm6_patch[i], FP_SIZE);
     undo.fm6_slot = fm6_slot[i];
+#endif
     undo.pat = pat_sig[i];
     undo.from = pat_from[i];
     undo.from_h = pat_from_h[i];
@@ -986,8 +990,10 @@ static void edit_undo_take(track_t *t, uint32_t tag, uint32_t what)
     undo.user = t->user;
     memcpy(undo.p, t->p, sizeof undo.p);
     memcpy(undo.step, t->step, sizeof undo.step);
+#if !FELUCCA_SAMPLER_ONLY
     memcpy(undo.fm6, fm6_patch[i], FP_SIZE);
     undo.fm6_slot = fm6_slot[i];
+#endif
     undo.pat = pat_sig[i];
     undo.from = pat_from[i];
     undo.from_h = pat_from_h[i];
@@ -1070,7 +1076,14 @@ static void undo_swap(void)
             undo.step[i] = s;
         }
     }
+#if FELUCCA_SAMPLER_ONLY
+    if(undo.what&KO_UNDO_CAPTURE){
+        int16_t q=t->p[P_SQNT];t->p[P_SQNT]=undo.p[P_SQNT];undo.p[P_SQNT]=q;
+        uint8_t mode=ko_seq[t-trk].end_mode;ko_seq[t-trk].end_mode=ko_capture.undo_end;ko_capture.undo_end=mode;
+    }
+#endif
     fm1_irq_on();
+#if !FELUCCA_SAMPLER_ONLY
     if (undo.what & UNDO_SOUND) {                 /* FM6: the track's patch as it was (edited, a project's, a
                                                    * converted DIGITAL sound), not a factory one */
         uint32_t tr = trk_index(t);
@@ -1082,6 +1095,7 @@ static void undo_swap(void)
         memcpy(undo.fm6, v, FP_SIZE);
         undo.fm6_slot = sl;
     }
+#endif
     undo.keep = 0;                                /* the next load copies the track as it is now */
     if (t == TSEL)
         sync_reload = 1;
@@ -1230,6 +1244,10 @@ static uint32_t preset_rank(const engine_t *e, uint32_t k)
  * (fm4_convert.c). Every path that brings a DIGITAL sound into a track ends here: a track never keeps engine 1 */
 static void fm4_apply(track_t *t, int16_t *p)
 {
+#if FELUCCA_SAMPLER_ONLY
+(void)t;(void)p;
+#else
+
     uint8_t v[FP_SIZE + 1u];
     uint32_t pr = fm4_convert(p, v), tr = trk_index(t), f;
     fm6_set_patch(tr, v);
@@ -1239,17 +1257,29 @@ static void fm4_apply(track_t *t, int16_t *p)
     t->preset = (uint8_t)pr;
     motion_unguard(f);
     fm6_adopt(tr);                                    /* SLOT OWN: the converted patch is the track's own */
+
+#endif
 }
 static void fm4_track(track_t *t)                     /* t holds a DIGITAL sound (engine 1): convert it */
 {
+#if FELUCCA_SAMPLER_ONLY
+(void)t;
+#else
+
     int16_t p[P_COUNT];
     memcpy(p, t->p, sizeof p);
     fm4_apply(t, p);
+
+#endif
 }
 /* DIGITAL preset k (a stored preset number of engine 1: the editor's PRESET, SET G_ENGSEL, an old project's
  * power-on sound): its sound as a preset load sets it, converted. The sound only (not the steps, not param_kept) */
 static void fm4_load_preset(track_t *t, uint32_t k)
 {
+#if FELUCCA_SAMPLER_ONLY
+(void)t;(void)k;
+#else
+
     int16_t p[P_COUNT];
     uint32_t i;
     load_begin(t, UNDO_SOUND);
@@ -1264,6 +1294,8 @@ static void fm4_load_preset(track_t *t, uint32_t k)
     fm4_preset_values(p, k);
     fm4_apply(t, p);
     load_end(t);
+
+#endif
 }
 #endif
 

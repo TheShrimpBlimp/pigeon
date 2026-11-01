@@ -301,6 +301,9 @@ static __attribute__((noinline)) int perf_begin(uint32_t n)
 #if FELUCCA_SAMPLER_ONLY
     /* Only the retained GLO solo shortcut owns performance mutes in PIGEON. */
     uint32_t held = perf_kill || !perf_solo ? 0u : (~(uint32_t)perf_solo & 15u) << PF_M1;
+    pf.act=perf_act=held;pf.ph+=n;pf.sync=0;pf.mute=0;
+    for(uint32_t part=0;part<NTRK;part++)if((held>>(PF_M1+part)&1u) || pf.mg[part]!=32768)pf.mute|=(uint8_t)(1u<<part);
+    return 0; /* No master punch DSP in the sampler profile. Track FX stay active. */
 #else
     uint32_t held = perf_kill ? 0u : (perf_held | perf_latched | (perf_solo ? (~(uint32_t)perf_solo & 15u) << PF_M1 : 0u)) & perf_avail();
 #endif

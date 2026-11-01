@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* KO metadata belongs to its sample slots, not to projects. No engine/parameter IDs added.
  * Main-loop edits publish an entire table with one byte; audio never reads a partial edit. */
-#define KO_VIEW_COUNT (33u+FELUCCA_USB_SAMPLE+FELUCCA_KO_MAINT)
+#define KO_VIEW_COUNT (FELUCCA_SAMPLER_ONLY?37u:33u+FELUCCA_USB_SAMPLE+FELUCCA_KO_MAINT)
+#define KO_UNDO_CAPTURE 8u /* restores capture-specific timing with the pattern undo */
 #define KO_PADS 27u
 #define KO_CHOPS 32u
 /* Reserved metadata bits: zero means LOOP on / LATCH off, including old FKO1 records. */
@@ -127,12 +128,22 @@ static struct {
 /* Cue positions belong to the current audio/bounds, not a running voice. */
 static struct {uint32_t pos[KO_CHOPS],a[KO_CHOPS],b[KO_CHOPS],generation,valid;} ko_cues[1+FELUCCA_KO_DUAL] __attribute__((section(".pool")));
 static void ko_scratch_stop(track_t *t) {
+#if !FELUCCA_KO_SCRATCH
+    (void)t;
+#else
+
     uint32_t id=FELUCCA_KO_DUAL && t==trk+2;
     ko_scratch[id].on=ko_scratch[id].motor=0;ko_scratch[id].jog=0;
     for(uint32_t i=0;i<NVOICE;i++)if((uint32_t)t->v[i].s[4]&KO_V_SCRATCH)t->v[i].active=0;
+
+#endif
 }
 static int32_t ko_scratch_speed(uint32_t id) {
+#if !FELUCCA_KO_SCRATCH
+    (void)id;return 0;
+#else
     return ko_scratch[id].touched ? ko_scratch[id].jog : ko_scratch[id].motor?(int32_t)ko_scratch[id].rate*(int32_t)ko_scratch[id].tuning/100:0;
+#endif
 }
 static uint8_t ko_queue_firing;
 static volatile uint8_t ko_queue_full;
@@ -178,7 +189,7 @@ static struct {
  uint16_t level;uint8_t clipped;
  uint8_t half,target,triggered,pad,page[256];int8_t wave[1024];
 } ko_usb __attribute__((section(".pool")));
-static struct {uint8_t threshold,seconds,bars,reclaim;} ko_rec_options __attribute__((section(".pool")));
+static struct {uint8_t threshold,seconds,bars,reclaim,monitor;} ko_rec_options __attribute__((section(".pool")));
 static void ko_usb_option(uint32_t k,int32_t delta);
 static uint32_t ko_usb_remaining(void);
 static void ko_usb_audio(uint32_t n);

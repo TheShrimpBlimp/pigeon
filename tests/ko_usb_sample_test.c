@@ -29,6 +29,15 @@ static void keep_take(void){ko_usb_save();ko_usb_save();}
 #endif
 int KO_USB_TEST_MAIN(void){
  int bad=0;memset(bank_flash,255,sizeof bank_flash);ui_power_on();slc_store_boot();ko.on=1;usb.config=1;usb.suspended=0;
+ ko.view=33;ko_rec_options.monitor=100;usb_sample.alt=1;ko_usb_audio(CTL);
+ uint8_t monitor_packet[46];for(uint32_t i=0;i<23;i++){monitor_packet[i*2]=0x10;monitor_packet[i*2+1]=0x27;}
+ for(uint32_t i=0;i<20;i++)usb_sample_take(monitor_packet,sizeof monitor_packet);
+ uint32_t record_read=usb_sample.read;memset(mix_l,0,sizeof mix_l);memset(mix_r,0,sizeof mix_r);ko_usb_audio(CTL);
+ int audible_monitor=0;for(uint32_t i=0;i<CTL;i++)audible_monitor|=mix_l[i]>0 && mix_l[i]==mix_r[i];
+ bad+=check("USB monitoring is audible on both channels with an independent reader",audible_monitor && usb_sample.read==record_read && !usb_sample.armed && !usb_sample.fault);
+ ko_rec_options.monitor=0;for(uint32_t j=0;j<256u/CTL+2u;j++){memset(mix_l,0,sizeof mix_l);memset(mix_r,0,sizeof mix_r);ko_usb_audio(CTL);}
+ int monitor_silent=1;for(uint32_t i=0;i<CTL;i++)monitor_silent&=!mix_l[i]&&!mix_r[i];
+ bad+=check("monitor OFF fades to silence and drains stale monitor audio",monitor_silent && !usb_monitor.on && usb_monitor.read==usb_monitor.write);
  ko.view=33;fm1_ms=100;usb_sample.peak=32768;ko_usb_meter();
  bad+=check("input meter reports full scale and latches clipping",ko_usb.level==100 && ko_usb.clipped && !usb_sample.peak);
  fm1_ms+=100;ko_usb_meter();bad+=check("meter falls to silence while clip warning remains",!ko_usb.level && ko_usb.clipped);
@@ -60,6 +69,15 @@ int KO_USB_TEST_MAIN(void){
  bad+=check("unsaved audition matches saved IMA decoder",source && audition_exact);
  bad+=check("saving opens recorded waveform",ko.view==0);
  uint32_t songcrc=ko_bank_song_crc;ko_bank_hdr_t original=ko_bank;
+ ko.view=33;ko_rec_options.monitor=100;usb_sample_reset(1);ko_usb_start();
+ for(uint32_t i=0;i<64;i++){
+  usb_sample_take(monitor_packet,sizeof monitor_packet);uint32_t owned_read=usb_sample.read;
+  ko_usb_audio(CTL);if(usb_sample.read!=owned_read)bad++;ko_usb_poll();
+ }
+ ko_usb_stop();while(ko_usb.state==2)ko_usb_poll();
+ bad+=check("monitored take retains every input sample without committing bank",ko_usb.state==4 && ko_usb.samples==64u*23u && ko_bank_song_crc==songcrc);
+ ko_usb_discard();ko_rec_options.monitor=0;
+
  usb_sample_reset(1);ko_usb_start();feed(200);ko_usb_discard();
  bad+=check("cancelled take leaves committed header and audio intact",ko_bank_active && !memcmp(&original,&ko_bank,sizeof original) && ko_bank_crc(ko_bank.song_off,ko_bank.song_len)==songcrc);
  ko_bank_scan();bad+=check("cancelled take survives reboot",ko_bank_active && ko_bank.version==2 && ko_bank.samples==23000);

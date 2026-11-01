@@ -40,6 +40,8 @@ OPTIONAL = {"digital_render": 12, "digital_render_legacy": 333, "digital_render_
 if os.environ.get("FELUCCA_SAMPLER_ONLY") == "1":
     FUNCS = FUNCS[FUNCS.index("slice_render"):]
     FUNCS.insert(0, "sample_render")
+    # The sampler has no master punch controls; retain the solo ramp check.
+    FUNCS = [n for n in FUNCS if n not in {"perf_pre", "perf_block", "perf_master", "perf_flanger", "perf_phaser", "perf_throw"}]
     if os.environ.get("FELUCCA_KO_SCRATCH") != "0":
         FUNCS.extend(["ko_scratch_render", "ko_scratch_read"])
 TOL = 0.10                      # exact (no noise): small edits pass, a grown render loop does not

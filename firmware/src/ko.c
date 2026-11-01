@@ -66,15 +66,23 @@ static int ko_restore(const ko_table_t *in)
     ko_publish(0); return 1;
 }
 static void ko_scratch_tune(uint32_t id,int32_t cents) {
+#if !FELUCCA_KO_SCRATCH
+    (void)id;(void)cents;
+#else
+
     int32_t ct=clamp(cents,-100,100),q=ct*16/100,rem=ct*16-q*100;
     if(rem<0){q--;rem+=100;}
     uint32_t a=pow2_q16(q),b=pow2_q16(q+1);
     ko_scratch[id].cents=(int16_t)ct;
     ko_scratch[id].tuning=(uint32_t)(((uint64_t)(a+(b-a)*(uint32_t)rem/100u)<<16)/pow2_q16(0));
+
+#endif
 }
 static void ko_scratch_defaults(uint32_t id) {
+#if FELUCCA_KO_SCRATCH
     ko_scratch[id].sensitivity=4;ko_scratch[id].record=0;ko_scratch[id].rate=100;
     ko_scratch[id].brake_ms=250;ko_scratch[id].release_ms=60;ko_scratch_tune(id,0);
+#endif
 }
 static void ko_prepare_one(void)
 {

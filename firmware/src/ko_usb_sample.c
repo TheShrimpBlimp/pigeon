@@ -35,6 +35,26 @@ static int32_t ko_usb_decode(uint32_t code){
  return ko_usb.preview_pred;
 }
 static void ko_usb_audio(uint32_t n){
+ /* Monitoring is page-local, off during preparation, audition and flash saves. */
+ uint32_t listen=ko.view==33 && ko_usb.state<2 && usb_sample.alt ? ko_rec_options.monitor : 0;
+ if(usb_monitor.reset){usb_monitor.reset=0;usb_monitor.read=usb_monitor.write;usb_monitor.primed=0;listen=0;}
+ usb_monitor.on=(uint8_t)(listen!=0);
+ if(listen || usb_monitor.gain){
+ uint32_t available=usb_monitor.write-usb_monitor.read,need=(n+1u)/2u;
+ if(!listen){usb_monitor.read=usb_monitor.write;usb_monitor.primed=0;}
+ if(!usb_monitor.primed && listen && available>=need+24u)usb_monitor.primed=1;
+ uint32_t consume=listen && usb_monitor.primed && available>=need;
+ if(consume && available>192u)usb_monitor.read++;
+ int32_t target=consume?(int32_t)listen*256:0;
+ for(uint32_t i=0;i<n;i++){
+  if(consume)usb_monitor.last=usb_monitor_pcm[(usb_monitor.read+i/2u)&(USB_MONITOR_N-1u)];
+  usb_monitor.gain+=clamp(target-usb_monitor.gain,-200,200);
+  int32_t sample=usb_monitor.last*usb_monitor.gain/25600;
+  mix_l[i]+=sample;mix_r[i]+=sample;
+ }
+ if(consume){RING_PUBLISH();usb_monitor.read+=need;}
+ else usb_monitor.primed=0;
+ }
  for(uint32_t i=0;i<n && ko_usb.preview;i++){
   uint32_t pos=ko_usb.preview-1u;
   if(pos>=ko_usb.trim_b*2u){ko_usb.preview=0;break;}
@@ -50,7 +70,9 @@ static void ko_usb_trim_turn(uint32_t k,int32_t delta){
  ui.force=1;
 }
 static void ko_usb_option(uint32_t k,int32_t delta){
- if(ko_usb.state || !delta)return;
+ if(!delta)return;
+ if(k==3){ko_rec_options.monitor=(uint8_t)clamp(ko_rec_options.monitor+delta*5,0,100);ui.force=1;return;}
+ if(ko_usb.state)return;
  if(k==0)ko_rec_options.threshold=(uint8_t)clamp(ko_rec_options.threshold+delta,0,100);
  if(k==1){ko_rec_options.seconds=(uint8_t)clamp(ko_rec_options.seconds+delta,0,45);ko_rec_options.bars=0;}
  if(k==2){ko_rec_options.bars=(uint8_t)clamp(ko_rec_options.bars+delta,0,32);ko_rec_options.seconds=0;}
@@ -158,6 +180,7 @@ static void ko_usb_start(void){
   while(i<4096u && p[i]==255u)i++;
   if(i<4096u && st_erase(ko_usb_phys(off))){ko_usb_fail(3);return;}
  }
+ usb_monitor.reset=1;
  fm1_irq_off();int armed=USB_SAMPLE_ARM();fm1_irq_on();
  if(!armed){ko_usb_fail(1);return;}
  ko_usb.state=1;ui.force=1;

@@ -1,0 +1,12 @@
+listen
+page 35
+wait 300
+where
+said Capture recent notes
+said capture
+clear
+page 36
+wait 300
+where
+said Live performance
+said launch

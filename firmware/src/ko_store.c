@@ -94,11 +94,13 @@ static void ko_store_load(void)
     }
     const ko_sync_record_t *sync=(const ko_sync_record_t *)(smp_user_xip(0)+SLC_REC_OFF+KO_SYNC_REC_OFF);
     if(ko_sync_ok(sync) && sync->song_crc[ko_id()]==ko.song_crc)ko_sync[ko_id()]=sync->sync[ko_id()];
+#if FELUCCA_KO_SCRATCH
     const ko_scratch_record_t *scratch=(const ko_scratch_record_t *)(smp_user_xip(0)+SLC_REC_OFF+KO_SCRATCH_REC_OFF);
     if(ko_scratch_record_ok(scratch) && scratch->song_crc[ko_id()]==ko.song_crc){
         const ko_scratch_pref_t *p=&scratch->pref[ko_id()];uint32_t id=ko_id();
         ko_scratch[id].rate=p->rate;ko_scratch_tune(id,p->cents);ko_scratch[id].brake_ms=p->brake_ms;ko_scratch[id].release_ms=p->release_ms;ko_scratch[id].sensitivity=p->sensitivity;ko_scratch[id].record=p->record;
     }
+#endif
 #if FELUCCA_KO_MAINT
     if(ko_bank_active && (!ko_record_ok(r) || r->song_crc!=ko.song_crc)){
         uint32_t avail;const ko_keep_record_t *saved=(const ko_keep_record_t *)KO_BANK_XIP(ko_bank_phys(KO_KEEP_OFFSET,&avail));
@@ -166,7 +168,7 @@ static int ko_store_sector(int update)
     changed|=sync.magic && memcmp(&sync,oldsync,sizeof sync);
     ko_scratch_record_t scratch;memset(&scratch,0,sizeof scratch);
     const ko_scratch_record_t *oldscratch=(const ko_scratch_record_t *)(smp_user_xip(0)+SLC_REC_OFF+KO_SCRATCH_REC_OFF);
-    if(update){scratch.magic=KO_SCRATCH_MAGIC;for(uint32_t i=0;i<1u+FELUCCA_KO_DUAL;i++){
+    if(update && FELUCCA_KO_SCRATCH){scratch.magic=KO_SCRATCH_MAGIC;for(uint32_t i=0;i<1u+FELUCCA_KO_DUAL;i++){
         scratch.song_crc[i]=ko_states[i].song_crc;scratch.pref[i]=(ko_scratch_pref_t){.rate=ko_scratch[i].rate,.cents=ko_scratch[i].cents,.brake_ms=ko_scratch[i].brake_ms,.release_ms=ko_scratch[i].release_ms,.sensitivity=ko_scratch[i].sensitivity,.record=ko_scratch[i].record};
     }scratch.crc=st_crc32(&scratch,sizeof scratch-4);}
     else if(ko_scratch_record_ok(oldscratch))scratch=*oldscratch;
