@@ -1,4 +1,4 @@
-# PIGEON controls — v0.5 candidate
+# PIGEON controls — 1.0 development
 
 Start with the [0.5 tutorial](PIGEON_V05_GUIDE.md); [per-note timing](PIGEON_NOTE_TIMING.md) documents the longer-note and individual-nudge controls.
 
@@ -7,10 +7,12 @@ Choose the track first; edits belong to that track. Song 2 can hold drum loops.
 
 | Page | Controls |
 | --- | --- |
-| Song waveform | K1 start, K2 end, K3 scroll, K4 zoom; LFO cycles K1 playback point/direction/cents/gain/crossfade; OCT pitch |
+| Song waveform | K1 start, K2 end, K3 scroll, K4 zoom; **SELECT** (or LFO) steps K1 through start, semitones, cents, direction, gain, crossfade, pan and playback point; OCT pitch |
+| Effects (FX) | Three pages, by FX or **SELECT**: drive/chorus/delay/reverb; delay time/feedback, reverb size/damping (shared by all tracks); filter and volume. EDIT resets the page shown |
+| Anywhere | **GLO + SELECT** tempo, **GLO + PLAY** restart from the top, **PLAY held** PANIC |
 | Chop settings (EDIT) | Held loop, latch, split/join, undo/redo; ENV opens envelopes, LFO chop operations |
 | Envelopes | K1 attack, K2 release, K3 one-shot/hold/latch, K4 loop |
-| Sequencer (SEQ) | K1 BPM, K2 tempo/sample-end timing, K3 step, K4 length (1–64); OCT step duration; REC arm |
+| Sequencer (SEQ) | K1 BPM, K2 tempo/sample-end timing, K3 step, K4 length (1–64); OCT step duration; REC arm; **SEL held** turns the white keys into steps |
 | Step details (ENV from sequencer) | Velocity, gate, chance and repeats; ENV advanced pitch/nudge/conditions |
 | Timing (LFO from sequencer) | Swing and timing; LFO recording preferences |
 | Recording preferences | Independent metronome/count-in, live quantization OFF/1/16/1/8, song choke |
@@ -35,10 +37,34 @@ the sync factor, before OCT and step pitch. It is not pitch-preserving stretchin
 
 The 0.5 candidate and matching web tools share 500 KiB between both songs and the kit. The songs share eight sounding voices; the drum kit has four additional voices. White song keys
 cover chops 1–16; black keys add 17–27; PRESETS selects later chops and changes the key bank to reach 28–32.
-Drums have 16 one-shot pads. Held loops default on, latch defaults off.
+Drums have 16 pads: one-shots, or loops that play while held. Held loops default on, latch defaults off.
 
 Save banks and full recovery archives in the sample tool before replacement.
 The full workflow and format details are in [KO_MODE.md](KO_MODE.md).
+
+## HOME, effects and mixing (1.0)
+
+- **Gain** is in dB, from −INF to +6. A chop saved louder than that keeps its level until you turn it down.
+- **Pan** belongs to the chop: each pad can sit at its own place, left to right.
+- **Filter** is one knob: left of OFF is a low-pass (LP), right of it a high-pass (HP). Each track has its own.
+- **Tempo** is GLO + SELECT on every page. SELECT alone never changes it.
+- **Chorus** is stereo.
+
+## Notes and steps (1.0)
+
+- **Stretch a note:** on the sequence pages hold **SEL**. The white keys are now the sixteen steps shown, lit where there are notes. Hold a step and press a later one: its notes last until there. Lengths of 5, 7, 9–11 and 13–15 steps go to the nearest stored length (1, 2, 3, 4, 6, 8, 12, 16). One step key alone selects that step; a plain SEL tap still opens Patterns.
+- **Write steps while it plays:** **SEL + REC** on a sequence page. The keys now write the selected step and the pattern keeps playing; choose the step with SEL + a key or K3. SEL + REC again and the keys play as before.
+- **Undo the last overdub:** after live recording, hold **SAVE**. It takes away what the last pass wrote; hold it again to bring it back.
+
+## Pads and chops (1.0)
+
+- **Looping pad:** on the drum pad page turn **K3** left past FULL to LOOP. The pad repeats while its key or its step is held.
+- **The first pad keeps its voice.** When a fifth drum sounds, the first pad is the last to be cut: put your kick there.
+- **Chop by tapping:** song **EDIT → LFO**, play a chop, and tap **EDIT** where you want each cut. The sound goes on into the new chop. Chop undo takes a cut back.
+
+## PANIC (1.0)
+
+Hold **PLAY** for 0.7 seconds. PIGEON stops, ends every note and empties the delay, chorus and reverb.
 
 ## Saving a phrase
 
@@ -100,7 +126,8 @@ the [sequence tools guide](PIGEON_V04_GUIDE.md#sequence-tools) (retained in 0.5)
 EDIT → ARP opens the queue; K1 enables it. EDIT → FX opens the USB sampler
 for a song; ENV → FX from the drum page records to the selected pad. ENV starts
 and stops capture, PLAY auditions a ready take, K1/K2 trim finely and K3/K4
-trim coarsely. SEL asks to save; SEL confirms and LFO cancels. Scratch is
+trim coarsely. SEL asks to save; SEL confirms and LFO cancels. For a song, **EDIT** switches
+the rate between 22K and **11K**: twice the time in the same space, and darker. Scratch is
 excluded from 0.5. From the piano roll, FX edits note length/nudge. See the
 [0.5 tutorial](PIGEON_V05_GUIDE.md) for recording, collection and reclamation.
 

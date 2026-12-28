@@ -40,12 +40,30 @@ Stop transport, return to Live and press **SEL twice** to replace the arrangemen
 
 Captured arrangements retain the existing 84-byte chain layout, using reserved byte 2 = `0x4A` to mark bar durations. Reserved byte 1 = `0x4D` identifies captured mutes as before. Older firmware does not understand bar-duration arrangements; export a backup before downgrading. Pattern lengths continue independently, and a mute-only row keeps the pattern's playback phase. A pattern change restarts that track's sequence.
 
+## HOME, effects, steps and live editing
+
+The controls are in [PIGEON controls](PIGEON_CONTROLS.md). What changes underneath:
+
+- **Projects** keep their format. A high-pass filter is stored as a negative value of the parameter that holds the low-pass, so older projects sound the same. Older firmware reads a high-pass as a closed low-pass.
+- **Chop pan** uses the top seven bits of a word that was zero there; older banks read as centred. Older firmware ignores it.
+- **A looping pad** is stored as decay 128. Older firmware refuses that kit's pad settings and uses the defaults; the sounds stay.
+- **Half-rate takes** store their rate (11,025 Hz) in the bank header, which already had a field for it.
+- **BPM LOCK** is gone from Settings: SELECT alone no longer changes the tempo.
+- **Stereo samples** are not in 1.0. The web tool mixes stereo files to mono and says so.
+- A user reported that recording on the web version did not work, before 0.4. The WAV/MP3 recorder came with 0.5; two takes in a row were recorded and exported in the current emulator, so there was nothing left to fix.
+
 ## Validation still required on the FM1
 
 1. Monitor a steady signal and speech/music while idle, threshold-armed and recording; verify the saved take is complete at OFF, 50% and 100% monitoring. Check cable removal, monitor fade, review audition and page exit.
 2. Capture pads and MIDI on each track, chords and held notes, one and four bars; verify replacement confirmation, cancellation and undo. Confirm tempo/source changes cannot restore unrelated notes.
 3. Stage multiple mutes and scenes at BAR, BEAT, PATTERN END and NOW, including unequal pattern lengths. Confirm pending indicators, cancellation and restored mutes after STOP.
 4. Record an A/B/mute performance, discard one draft and accept another. Save, restart and replay it; test a 32/64-step pattern crossing mute-only rows and a full draft. Verify backup/restore retains bar durations and mute data.
+
+5. SELECT on HOME and FX, GLO + SELECT for the tempo, and every FX page reset. Listen to the filter through OFF in both directions, and to a chop panned hard left and right, in headphones.
+6. Eight song voices, all panned, with four drums, chorus, delay and reverb: listen for dropouts. This is the heaviest new load.
+7. Stretch notes, write steps while playing, undo an overdub, cut a chop by tapping, hold a looping pad, and PANIC with a long delay.
+8. Record a song take at 11K, audition it, keep it, restart and play it.
+9. The screen at power-on on both screen types, USB audio and MIDI together on macOS and Windows, and the tempo following an external clock.
 
 No public release should inherit the earlier hardware sign-off for these paths.
 

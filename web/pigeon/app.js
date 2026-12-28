@@ -193,6 +193,7 @@ async function readAudio(file) {
     filename: file.name,
     name: file.name.replace(/\.[^.]+$/, ""),
     duration: mono.length / 22050,
+    stereo: b.numberOfChannels > 1,
   };
 }
 function wave(canvas, pcm, starts = []) {
@@ -371,7 +372,7 @@ for (let i = 0; i < 2; i++) {
     const seconds = Number($(`end${i}`).value) - Number($(`start${i}`).value),
       br = Number($(`rate${i}`).value);
     $(`estimate${i}`).textContent =
-      `Section: ${Math.max(0, seconds).toFixed(2)} s • about ${((Math.max(0, seconds) * (br * 125 + (22050 / 576) * 4)) / 1024 + 8.5).toFixed(1)} KiB. Final size is checked before changing the bank.`;
+      `${sources[i]?.stereo?"Stereo file, mixed to mono • ":""}Section: ${Math.max(0, seconds).toFixed(2)} s • about ${((Math.max(0, seconds) * (br * 125 + (22050 / 576) * 4)) / 1024 + 8.5).toFixed(1)} KiB. Final size is checked before changing the bank.`;
   };
   for (const k of ["start", "end", "rate"])
     $(`${k}${i}`).addEventListener("input",()=>{

@@ -82,7 +82,7 @@ static int menu_visible(uint32_t row)
 {
 #if FELUCCA_SAMPLER_ONLY
     if (row==MI_KO || row==MI_SERIAL || row==MI_HOME || row==MI_SCOPE ||
-        row==MI_COLOR || row==MI_STYLE || row==MI_LARGE || row==MI_ACCEL || row==MI_LATCH || row==MI_SCLLED || row==MI_PREVIEW || row==MI_CHADD || row==MI_HELP) return 0;
+        row==MI_COLOR || row==MI_STYLE || row==MI_LARGE || row==MI_ACCEL || row==MI_LATCH || row==MI_BPMLOCK || row==MI_SCLLED || row==MI_PREVIEW || row==MI_CHADD || row==MI_HELP) return 0;
 #endif
     return row<MI_COUNT;
 }

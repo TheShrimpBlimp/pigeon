@@ -173,3 +173,22 @@ PERF-1 / felucca-bsp / X0X interoperability scheme. Original notices remain.
 receive limit and landing buffer, its register-level test, the boot file checksum that
 leaves out the writable sample pool, and installing through the selected MIDI ports
 (revision `2b115c4`, GPL-3.0-only).
+
+## Ideas and code from other FM-1 firmware
+
+PIGEON 1.0 also builds on these people's work. All of the firmware named here is GPL-3.0
+or GPL-3.0-only.
+
+| Who | What | How |
+| --- | --- | --- |
+| UMRA (@umra2k) | The HOME and effects workflow: stepping controls with SELECT, tempo on GLO + SELECT, three effects pages, the two-way filter, pan, gain in dB | Design |
+| [Felucca](https://github.com/hugelton/Felucca) `c614d5a`: Jake Handy (h1), foomatic, zvenson | The complete ST7789V screen setup | Code |
+| Felucca `78ad72c`: David Hilowitz | MIDI last among the USB interfaces, for macOS 13 to 15 | Code |
+| Felucca `887b5a0`: Felix Gebhard | Step recording during playback | Idea |
+| Felucca `74b9140` | The window and threshold of the external clock | Adapted; the rest is PIGEON's own |
+| [X0X](https://github.com/charlesvestal/fm1-x0x): charlesvestal | Hold a step and press a later one to stretch a note | Idea |
+| [SLOOP](https://github.com/isod89/sloop-fm1): isod89 | The kick is the last drum voice taken | Idea |
+| [ZP12](https://github.com/zvenson/zp12): zvenson; CROW: tinmadetongs | Half-rate sampling | Idea |
+| [JIANT](https://github.com/juanjiant-bit/JIANT): juanjiant-bit | PANIC on PLAY held | Idea |
+| Bubba | Undoing the last overdub, and chopping by tapping | Idea; no code read or used |
+| [m-bootloader](https://github.com/jvitkauskas/m-bootloader): jvitkauskas | The documented MIDI mode behaviour the installer checks | Documentation |
