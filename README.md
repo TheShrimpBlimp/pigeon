@@ -1,11 +1,3 @@
-# PIGEON USB Audio Fix — unofficial FM-1 fork
-
-**[Boot 2 changes, installation and recovery precautions](USB-BOOT2.md)**
-
-USB capture and saved playback sounded clean on the test FM-1. Power cycling now reaches the PIGEON splash without APP INCOMPLETE. Download the **usb-boot2** prerelease from this fork’s Releases page. The original beta documentation and downloads follow.
-
----
-
 # PIGEON — sampler firmware for the M-VAVE FM1
 
 PIGEON is free, open-source sampler firmware for the **M-VAVE FM1 (FM-1)**,
