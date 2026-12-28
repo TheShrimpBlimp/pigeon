@@ -2,7 +2,7 @@
 /* PIGEON's semantic screen observer. No speech work runs in an audio interrupt.
  * Protocol/timing belongs to the unmodified fm1-reader announce.c. */
 static const char *const pr_pages[KO_VIEW_COUNT]={
-    "Waveform","Effects amounts","Drive and shared delay","Compressor dynamics","Compressor makeup",
+    "Waveform","Effects sends","Shared delay and reverb","Compressor dynamics","Compressor makeup",
     "Chop playback","Mute and solo","Sequencer","Patterns","Arrangement","Mixer levels","Mixer delay sends",
     "Mixer chorus sends","Mixer reverb sends","Step dynamics","Sequence timing","Drum pad",0,
     "Arrangement tools","Chop envelope","Chop copy and split","Recording preferences","Pattern variations",
@@ -14,7 +14,7 @@ static const char *const pr_pages[KO_VIEW_COUNT]={
     ,"Keep selected chops"
 #endif
 #if FELUCCA_SAMPLER_ONLY
-    ,[35]="Capture recent notes",[36]="Live performance and arrangement recording"
+    ,[35]="Capture recent notes",[36]="Live performance and arrangement recording",[37]="Filter and volume"
 #endif
 };
 static struct {
@@ -104,13 +104,14 @@ static void pr_snapshot(void)
     switch(v){
     case 0:
         if(song.sel==1){pr_num(0,"level",TSEL->p[P_LEVEL],"");pr_num(1,"kit pitch",TSEL->p[P_E1],"");pr_num(2,"crush",TSEL->p[P_E2],"");pr_num(3,"tone",TSEL->p[P_E4],"");str_cpy(pr.detail,"Envelope opens pad settings. Effects opens effects.",sizeof pr.detail);}
-        else if(chop){const slc_src_t *src=slc_get(ko_src());if(ko_play_edit==5)pr_num(0,"loop crossfade",chop->xfade,"milliseconds");else if(ko_play_edit==4)pr_num(0,"gain",(chop->gain?chop->gain:256)*100u/256u,"percent");else if(ko_play_edit==3)pr_num(0,"fine tuning",chop->cents,"cents");else if(ko_play_edit==2)pr_value(0,"direction",chop->reverse?"reverse":"forward");else if(ko_play_edit==3)pr_num(0,"fine tuning",chop->cents,"cents");else if(ko_play_edit==4)pr_num(0,"gain",(chop->gain?chop->gain:256u)*100u/256u,"percent");else if(ko_play_edit==5)pr_num(0,"loop crossfade",chop->xfade,"milliseconds");else pr_num(0,ko_play_edit?"playback point":"loop start",pr_millis(ko_play_edit?ko_play_pos(chop):chop->a,src),"milliseconds");pr_num(1,"end",pr_millis(chop->b,src),"milliseconds");pr_num(2,"scroll",pr_millis(ko.cursor,src),"milliseconds");pr_num(3,"zoom",1u<<ko.zoom,"times");
-            str_cpy(pr.detail,"L F O changes knob 1. Octave: pitch. Presets: chop. Edit: settings. Hold Select and a key: audition; knobs 1 and 2 restart it.",sizeof pr.detail);}
+        else if(chop){const slc_src_t *src=slc_get(ko_src());if(ko_play_edit==KO_TAB_XFADE)pr_num(0,"loop crossfade",chop->xfade,"milliseconds");else if(ko_play_edit==KO_TAB_GAIN){int32_t db=ko_gain_db(chop->gain);if(db<-30)pr_value(0,"gain","off");else pr_num(0,"gain",db,"decibels");}else if(ko_play_edit==KO_TAB_CENTS)pr_num(0,"fine tuning",chop->cents,"cents");else if(ko_play_edit==KO_TAB_REVERSE)pr_value(0,"direction",chop->reverse?"reverse":"forward");else if(ko_play_edit==KO_TAB_PITCH)pr_num(0,"pitch",chop->pitch,"semitones");else if(ko_play_edit==KO_TAB_PAN)pr_num(0,chop->pan<0?"left":"right",chop->pan<0?-chop->pan:chop->pan,"");else pr_num(0,ko_play_edit?"playback point":"loop start",pr_millis(ko_play_edit?ko_play_pos(chop):chop->a,src),"milliseconds");pr_num(1,"end",pr_millis(chop->b,src),"milliseconds");pr_num(2,"scroll",pr_millis(ko.cursor,src),"milliseconds");pr_num(3,"zoom",1u<<ko.zoom,"times");
+            str_cpy(pr.detail,"Select knob changes knob 1. Octave: pitch. Presets: chop. Edit: settings. Hold Select and a key: audition; knobs 1 and 2 restart it.",sizeof pr.detail);}
         else str_cpy(pr.detail,"No song loaded. Add your audio in the sample loader or load a bank.",sizeof pr.detail);
         break;
-    case 1:pr_num(0,"filter",TSEL->p[song.sel==1?P_E4:P_E7],"");pr_num(1,"delay",TSEL->p[P_DLY],"");pr_num(2,"chorus",TSEL->p[P_CHOR],"");pr_num(3,"reverb",TSEL->p[P_REV],"");goto effects_help;
-    case 2:pr_num(0,"drive",TSEL->p[P_DIST],"");pr_value(1,"shared delay time",N_DTIME[song.g[G_DTIME]]);pr_num(2,"shared feedback",song.g[G_DFDBK],"");pr_num(3,"level",TSEL->p[P_LEVEL],"");
-    effects_help:str_cpy(pr.detail,"Effects switches pages. Envelope opens the compressor. Edit resets effects. Home returns to the sample.",sizeof pr.detail);break;
+    case 1:pr_num(0,"drive",TSEL->p[P_DIST],"");pr_num(1,"chorus",TSEL->p[P_CHOR],"");pr_num(2,"delay",TSEL->p[P_DLY],"");pr_num(3,"reverb",TSEL->p[P_REV],"");goto effects_help;
+    case 2:pr_value(0,"shared delay time",N_DTIME[song.g[G_DTIME]]);pr_num(1,"shared feedback",song.g[G_DFDBK],"");pr_num(2,"reverb size",song.g[G_RSIZE],"");pr_num(3,"reverb damping",song.g[G_RDAMP],"");goto effects_help;
+    case KO_FX3:{int32_t f=ko_filter_percent(TSEL->p[ko_filter_id()]);if(f)pr_num(0,f<0?"low pass":"high pass",f<0?-f:f,"percent");else pr_value(0,"filter","off");pr_num(1,"volume",TSEL->p[P_LEVEL],"");}
+    effects_help:str_cpy(pr.detail,"Effects or the Select knob switches pages. Envelope opens the compressor. Edit resets this page. Home returns to the sample.",sizeof pr.detail);break;
     case 3:case 4:{ko_comp_t c=ko.comp[song.sel==1];if(v==4){pr_num(0,"makeup gain",c.makeup,"decibels");}else{
         pr_num(0,"threshold",-(int32_t)c.threshold,"decibels");char ratio[16]="";pr_number(ratio,sizeof ratio,c.ratio);pr_add(ratio,sizeof ratio,":1");pr_value(1,"ratio",ratio);
         pr_num(2,"attack",c.attack,"milliseconds");pr_num(3,"release",c.release*10,"milliseconds");}

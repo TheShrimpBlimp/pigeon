@@ -652,6 +652,26 @@ static __attribute__((noinline)) void spread_clear(void)
     for (i = 0; i < CTL; i++)
         spread_buf[i] = 0;
 }
+#if FELUCCA_SAMPLER_ONLY
+/* A chop's PAN: its voice alone into pan_buf, then the middle into out and (left - right) / 2 into spread_buf. */
+static int32_t pan_buf[CTL];
+static __attribute__((noinline)) int32_t *pan_clear(void)
+{
+    uint32_t i;
+    for (i = 0; i < CTL; i++)
+        pan_buf[i] = 0;
+    return pan_buf;
+}
+static __attribute__((noinline)) void pan_add(int32_t *out, int32_t pan)
+{
+    int32_t mid = 128 - (pan < 0 ? -pan : pan), i;
+    for (i = 0; i < CTL; i++) {
+        int32_t x = pan_buf[i] >> 7;
+        out[i] += x * mid;
+        spread_buf[i] -= x * pan;
+    }
+}
+#endif
 static __attribute__((noinline)) void spread_sum(int32_t *out)
 {
     uint32_t i;
@@ -756,10 +776,19 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         m.shape = (64 << 8) + ((lfo * p[P_LD_SHP]) >> 7) + ((m.envq15 * p[P_ED_SHP]) >> 7);
         if (mod.on)                                     /* the modulation matrix (mod.c) */
             mod_voice(t, v, &m, v->fine + tune_fine + bend_fine);
+#if FELUCCA_SAMPLER_ONLY
+        {
+            int32_t pan = spread_on ? ko_voice_pan[t == trk + 2][i] : 0;
+            e->render(t, v, pan ? pan_clear() : out, n, &m);
+            if (pan)
+                pan_add(out, pan);
+        }
+#else
         e->render(t, v, spread_on > v->side ? spread_buf : out, n, &m);   /* (SPREAD: the left ones) */
+#endif
         nr++;
     }
-    if (spread_on)
+    if (!FELUCCA_SAMPLER_ONLY && spread_on)
         spread_sum(out);                                /* out: every voice; spread_buf: the left ones */
     if (fade) {
         for (i = 0; i < 8u; i++)

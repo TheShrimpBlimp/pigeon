@@ -59,7 +59,7 @@ static int ko_restore(const ko_table_t *in)
     for (uint32_t j = 0; j < in->n; j++) {
         const ko_chop_t *c = &in->chop[j];
         if (c->a >= c->b || c->b > s->len || c->b - c->a < SLC_MIN || c->pitch < -24 || c->pitch > 24 ||
-            (c->rsv & ~KO_FLAGS_MASK) || c->reverse>1 || c->cents<-100 || c->cents>100 || c->gain>4095 || c->xfade>8) return 0;
+            (c->rsv & ~KO_FLAGS_MASK) || c->reverse>1 || c->cents<-100 || c->cents>100 || c->gain>4095 || c->xfade>8 || c->pan<-64 || c->pan>63) return 0;
     }
     ko_table_t *d = ko_edit(); *d = *in;
     for (uint32_t j = 0; j < d->n; j++) d->chop[j].st = slc_state_at(s, d->chop[j].a);
@@ -146,6 +146,12 @@ static void ko_move_cursor(int32_t clicks)
                               0, (int32_t)s->len);
     ko.revision++;                                  /* scrolling never selects a different chop */
 }
+static void ko_pitch_turn(int32_t steps);
+static void ko_tab_turn(int32_t direction)
+{
+    uint32_t i=0;while(KO_TAB_ORDER[i]!=ko_play_edit)i++;
+    ko_play_edit=KO_TAB_ORDER[(i+(direction<0?KO_TABS-1u:1u))%KO_TABS];ko_select(ko.selected);
+}
 static void ko_chop_turn(uint32_t knob, int32_t clicks)
 {
     const slc_src_t *s = slc_get(ko_src());
@@ -159,7 +165,12 @@ static void ko_chop_turn(uint32_t knob, int32_t clicks)
     int32_t quantum = (int32_t)ko_wave_quantum(s,256);
     int32_t delta = clamp(clicks, -1000, 1000) * (quantum ? quantum : 1);
     if(knob==0 && ko_play_edit==3) {c->cents=(int16_t)clamp(c->cents+clicks,-100,100);}
-    else if(knob==0 && ko_play_edit==4) {c->gain=(uint16_t)clamp((c->gain?c->gain:256)+clicks*8,1,4095);}
+    else if(knob==0 && ko_play_edit==4) {
+        /* Up to +6 dB; a louder chop saved earlier keeps its level and only turns down. */
+        int32_t db=ko_gain_db(c->gain);c->gain=(uint16_t)ko_db_gain(clamp(db+clicks,-31,db>6?db:6));
+    }
+    else if(knob==0 && ko_play_edit==KO_TAB_PITCH) {ko_pitch_turn(clicks);return;}
+    else if(knob==0 && ko_play_edit==KO_TAB_PAN) {c->pan=(int8_t)clamp(c->pan+clicks,-64,63);}
     else if(knob==0 && ko_play_edit==5) {c->xfade=(uint16_t)clamp(c->xfade+clicks,0,8);}
     else if (knob == 0 && ko_play_edit==2) {
         c->reverse=(uint16_t)(clicks>0);
@@ -251,7 +262,7 @@ static int ko_copy_settings(uint32_t source)
 {
     if(source>=ko_table()->n || !ko_table()->n)return 0;
     ko_table_t *d=ko_edit();d->chop[ko.selected].pitch=d->chop[source].pitch;
-    d->chop[ko.selected].rsv=d->chop[source].rsv;d->chop[ko.selected].play=d->chop[source].play;d->chop[ko.selected].reverse=d->chop[source].reverse;d->chop[ko.selected].cents=d->chop[source].cents;d->chop[ko.selected].gain=d->chop[source].gain;d->chop[ko.selected].xfade=d->chop[source].xfade;ko_publish(1);return 1;
+    d->chop[ko.selected].rsv=d->chop[source].rsv;d->chop[ko.selected].play=d->chop[source].play;d->chop[ko.selected].reverse=d->chop[source].reverse;d->chop[ko.selected].cents=d->chop[source].cents;d->chop[ko.selected].gain=d->chop[source].gain;d->chop[ko.selected].xfade=d->chop[source].xfade;d->chop[ko.selected].pan=d->chop[source].pan;ko_publish(1);return 1;
 }
 static void ko_envelope_turn(uint32_t knob,int32_t clicks)
 {

@@ -1400,7 +1400,7 @@ static int page_tap(uint32_t b)
         ui.force=1;return 1;
     }
     if(ko_home() && song.sel!=1 && ko.view==0 && b==B_LFO) {
-        ko_play_edit=(ko_play_edit+1u)%6u;ko_select(ko.selected);ui.force=1;return 1;
+        ko_tab_turn(1);ui.force=1;return 1;
     }
 #if FELUCCA_SAMPLER_ONLY
     if(ko_home() && ko.view==8 && song.playing && b==B_LFO){ko.view=36;ui.force=1;return 1;}
@@ -1465,10 +1465,8 @@ static int page_tap(uint32_t b)
     if(ko_home() && (ko.view==15 || ko.view==21) && b==B_LFO) {ko.view=ko.view==21?15:21;ui.force=1;return 1;}
     if(ko_home() && (ko.view==18 || ko.view==22) && b==B_ENV) {ko.view=ko.view==22?18:22;ui.force=1;return 1;}
     if(ko_home() && (ko.view==8 || ko.view==9 || ko.view==18 || ko.view==22 || ko.view==36) && b==B_ENV) {ko.view=ko.view==18?9:18;ui.force=1;return 1;}
-    if(ko_home() && (ko.view==1 || ko.view==2) && b==B_EDIT) {
-        mom_restore();TSEL->p[P_DLY]=TSEL->p[P_CHOR]=TSEL->p[P_REV]=TSEL->p[P_DIST]=0;
-        if(song.sel==1)TSEL->p[P_E4]=127;else TSEL->p[P_E7]=127;
-        ui.force=1;ui_message("FX RESET");return 1;
+    if(ko_home() && ko_fx_page() && b==B_EDIT) {
+        ko_fx_reset();ui.force=1;ui_message("FX PAGE RESET");return 1;
     }
     if(ko_home() && song.sel==1 && b==B_ENV && (ko.view==0 || ko.view==16)) {ko.view=ko.view==16?0:16;ui.force=1;return 1;}
     if(ko_home() && (ko.view==7 || ko.view==14 || ko.view==15) && (b==B_ENV || b==B_LFO)) {
@@ -1487,7 +1485,7 @@ static int page_tap(uint32_t b)
     }
     if(ko_home() && b==B_ARP) {ko.view=ko.view==10?6:ko.view==6?11:ko.view==11?12:ko.view==12?13:ko.view==13?0:10;go_home();ui.force=1;return 1;}
     if (ko.on && song.sel < SAMPLER_PARTS && (b == B_FX || b == B_ENV || b == B_LFO || (b == B_EDIT && ui.home))) {
-        ko.view = b == B_FX ? (ko.view == 1 ? 2 : 1) : b == B_ENV ? 3 : b == B_LFO ? 4 :
+        ko.view = b == B_FX ? (ko.view == 1 ? 2 : ko.view == 2 ? KO_FX3 : 1) : b == B_ENV ? 3 : b == B_LFO ? 4 :
             (song.sel!=1 && ko.view == 0 ? 5 : 0);
         go_home(); ui.force = 1; return 1;
     }
@@ -2066,6 +2064,18 @@ static void ui_input(void)
 #endif
             NTRK - 1));
     if ((s = glo ? sel : panel_enc(EN_SELECT)) != 0) {   /* SELECT knob = global tempo; */
+#if FELUCCA_SAMPLER_ONLY
+        /* SELECT steps HOME's controls and the FX pages; GLO + SELECT is the tempo everywhere. */
+        if (!glo && ko_home() && ((ko.view==0 && song.sel!=1) || ko_fx_page())) {
+            if(ko.view==0) ko_tab_turn(s);
+            else ko.view=s>0 ? (ko.view==1?2:ko.view==2?KO_FX3:1) : (ko.view==1?KO_FX3:ko.view==2?1:2);
+            ui.force=1;
+        } else if (!glo) {
+            if (!lock_ms || fm1_ms - lock_ms > 1000u)
+                ui_message("GLO + SELECT: TEMPO");
+            lock_ms = fm1_ms | 1u;
+        } else
+#endif
         if (glo || !(ui_prefs & PREF_BPM_LOCK)) {
             song.g[G_BPM] = (int16_t)clamp(song.g[G_BPM] + accel(EN_SELECT, s, 200), GP[G_BPM].min, GP[G_BPM].max);
             ui.bpm_t = 40;                              /* the header's BPM lights up; no message over the header */
@@ -2084,11 +2094,9 @@ static void ui_input(void)
             continue;
 #if FELUCCA_KO
         if (ko_home()) {
-            if(mom_down() && (ko.view==1 || ko.view==2)) {
-                static const uint8_t ids[2][4]={{P_E7,P_DLY,P_CHOR,P_REV},{P_DIST,G_DTIME,G_DFDBK,P_LEVEL}};
-                uint32_t id=ids[ko.view-1][k];int global=ko.view==2 && (k==1 || k==2);
-                if(ko.view==1 && !k && song.sel==1)id=P_E4;
-                int16_t *vp=global?&song.g[id]:&TSEL->p[id];uint32_t i=0;
+            const param_desc_t *pd;int16_t *vp;
+            if(mom_down() && ko_fx_page() && (vp=ko_fx_param(k,&pd))!=0) {
+                uint32_t i=0;
                 while(i<mom.n && mom.vp[i]!=vp)i++;
                 if(i==mom.n) {if(mom.n>=MOM_N){ui_message("MOMENTARY FULL");continue;}mom.vp[mom.n]=vp;mom.v[mom.n++]=*vp;}
                 ui.pg_down&=(uint16_t)~(1u<<panel.btn[B_LFO]);

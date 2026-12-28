@@ -8,11 +8,11 @@ typedef struct {uint32_t a,b,st;int16_t pitch;uint16_t rsv;} ko_disk_chop_t;
 typedef struct {uint32_t n;ko_disk_chop_t chop[KO_CHOPS];} ko_disk_table_t;
 static void ko_disk_encode(ko_disk_table_t *out,const ko_table_t *in) {
     memset(out,0,sizeof *out);out->n=in->n;
-    for(uint32_t j=0;j<KO_CHOPS;j++){const ko_chop_t *c=&in->chop[j];out->chop[j]=(ko_disk_chop_t){c->a,c->b,(uint32_t)(uint8_t)c->cents|((uint32_t)c->gain<<8)|((uint32_t)c->xfade<<20)|((uint32_t)(c->pad&1u)<<24),c->pitch,c->rsv};}
+    for(uint32_t j=0;j<KO_CHOPS;j++){const ko_chop_t *c=&in->chop[j];out->chop[j]=(ko_disk_chop_t){c->a,c->b,(uint32_t)(uint8_t)c->cents|((uint32_t)c->gain<<8)|((uint32_t)c->xfade<<20)|((uint32_t)(c->pad&1u)<<24)|((uint32_t)c->pan<<25),c->pitch,c->rsv};}
 }
 static void ko_disk_decode(ko_table_t *out,const ko_disk_table_t *in) {
     memset(out,0,sizeof *out);out->n=in->n;
-    for(uint32_t j=0;j<KO_CHOPS;j++){const ko_disk_chop_t *c=&in->chop[j];out->chop[j]=(ko_chop_t){.a=c->a,.b=c->b,.st=c->st,.pitch=c->pitch,.rsv=c->rsv,.cents=(int8_t)c->st,.gain=(c->st>>8)&4095u,.xfade=(c->st>>20)&15u,.pad=(c->st>>24)&1u};}
+    for(uint32_t j=0;j<KO_CHOPS;j++){const ko_disk_chop_t *c=&in->chop[j];out->chop[j]=(ko_chop_t){.a=c->a,.b=c->b,.st=c->st,.pitch=c->pitch,.rsv=c->rsv,.cents=(int8_t)c->st,.gain=(c->st>>8)&4095u,.xfade=(c->st>>20)&15u,.pad=(c->st>>24)&1u,.pan=(int8_t)((int32_t)c->st>>25)};}
 }
 #define KO_PLAY_REC_OFF 3648u
 #define KO_PLAY_MAGIC 0x3254504bu /* KPT2 */
@@ -89,7 +89,7 @@ static void ko_store_load(void)
     }
     const ko_extra_record_t *extra=(const ko_extra_record_t *)(smp_user_xip(0)+SLC_REC_OFF+KO_EXTRA_REC_OFF);
     if(ko_extra_ok(extra)) {
-        if(extra->song_crc[ko_id()]==ko.song_crc) {ko_disk_decode(&ko_alternate[ko_id()],&extra->alternate[ko_id()]);ko_layout[ko_id()]=extra->layout[ko_id()];if(extra->magic==0x3158454bu)for(uint32_t j=0;j<KO_CHOPS;j++){ko_alternate[ko_id()].chop[j].cents=0;ko_alternate[ko_id()].chop[j].gain=ko_alternate[ko_id()].chop[j].xfade=0;}}
+        if(extra->song_crc[ko_id()]==ko.song_crc) {ko_disk_decode(&ko_alternate[ko_id()],&extra->alternate[ko_id()]);ko_layout[ko_id()]=extra->layout[ko_id()];if(extra->magic==0x3158454bu)for(uint32_t j=0;j<KO_CHOPS;j++){ko_alternate[ko_id()].chop[j].cents=0;ko_alternate[ko_id()].chop[j].gain=ko_alternate[ko_id()].chop[j].xfade=0;ko_alternate[ko_id()].chop[j].pan=0;}}
         if(!ko_id()){ko_roll_enabled=extra->roll_on;ko_roll_div=extra->roll_div;}
     }
     const ko_sync_record_t *sync=(const ko_sync_record_t *)(smp_user_xip(0)+SLC_REC_OFF+KO_SYNC_REC_OFF);
@@ -110,7 +110,7 @@ static void ko_store_load(void)
     if (!ko_record_ok(r)) return;
     if (r->song_crc == ko.song_crc) {
         ko_table_t table;ko_disk_decode(&table,&r->table);
-        if(r->magic==0x314F4B46u)for(uint32_t j=0;j<KO_CHOPS;j++){table.chop[j].cents=0;table.chop[j].gain=table.chop[j].xfade=0;}
+        if(r->magic==0x314F4B46u)for(uint32_t j=0;j<KO_CHOPS;j++){table.chop[j].cents=0;table.chop[j].gain=table.chop[j].xfade=0;table.chop[j].pan=0;}
         const ko_play_record_t *play=(const ko_play_record_t *)(smp_user_xip(0)+SLC_REC_OFF+KO_PLAY_REC_OFF);
         if(ko_play_record_ok(play) && play->song_crc[ko_id()]==ko.song_crc) {
             for(uint32_t j=0;j<KO_CHOPS;j++) {table.chop[j].play=play->point[ko_id()][0][j];table.chop[j].reverse=(play->reverse[ko_id()][0]>>j)&1u;ko_alternate[ko_id()].chop[j].play=play->point[ko_id()][1][j];ko_alternate[ko_id()].chop[j].reverse=(play->reverse[ko_id()][1]>>j)&1u;}

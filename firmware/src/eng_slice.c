@@ -566,7 +566,8 @@ static void slice_note_on(track_t *t, voice_t *v)
         uint32_t attack=((c->rsv>>KO_ATTACK_SHIFT)&31u)*5u,release=((c->rsv>>KO_RELEASE_SHIFT)&31u)*10u;
         int32_t fine=c->cents*16,q=fine/100,rem=fine-q*100;if(rem<0){q--;rem+=100;}
         ko_voice_fine[id][vi]=(uint16_t)(((uint64_t)(pow2_q16(q)+(pow2_q16(q+1)-pow2_q16(q))*(uint32_t)rem/100u)*32768u)/pow2_q16(0));
-        ko_voice_gain[id][vi]=c->gain?c->gain:256;
+        ko_voice_gain[id][vi]=c->gain?c->gain==1?0:c->gain:256;
+        ko_voice_pan[id][vi]=c->pan;
         if(c->xfade && ko_tail_preview!=1)v->s[4]|=KO_V_FADE;
         ko_voice_transpose[id][vi]=(int8_t)clamp(t->p[P_TRANS],-24,24);ko_env_flags[id][vi]=c->rsv;ko_env_gain[id][vi]=attack?0:32767;
         ko_env_attack[id][vi]=(uint16_t)(attack?32767u*CTL/(FS*attack/1000u):32767u);
@@ -856,6 +857,10 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     const int16_t *p = t->p;
     uint32_t pk = (uint32_t)v->s[4], i, frac = v->ph[1], rev = (pk >> 7) & 1u, stepq, rem;
     int32_t lp = 4000 + ((clamp((p[P_E7] << 8) + m->cutoff, 0, 127 << 8) * 28767) >> 15), x;
+#if FELUCCA_SAMPLER_ONLY
+    int32_t hp = p[P_E7] >> 15;                            /* FILTER right of OFF: the same pole, subtracted */
+    if (hp) lp = ko_highpass(p[P_E7]);
+#endif
     int loop = p[P_E4] == SLC_LOOP && v->gate;
 #if FELUCCA_KO
     if (pk & KO_VOICE) loop = !(pk & KO_V_NO_LOOP) && v->gate;
@@ -941,6 +946,9 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         y = v->s[2] + (((v->s[3] - v->s[2]) * (int32_t)(frac >> 1)) >> 15);
         v->s[7] += mulq15(y - v->s[7], lp);             /* TONE */
         int32_t sample=v->s[7];
+#if FELUCCA_SAMPLER_ONLY
+        sample = (y & hp) + (sample ^ hp);              /* input - low-pass, or the low-pass: no branch */
+#endif
 #if FELUCCA_KO
         if(pk&KO_VOICE)sample=clamp((sample*(int32_t)ko_voice_gain[FELUCCA_KO_DUAL && t==trk+2][v-t->v])>>8,-32768,32767);
 #endif
@@ -989,7 +997,7 @@ static const engine_t ENG_SLICE = {
         {"MODE", F_ENUM, 0, 2, 0, N_SLC_MODE, 0},
         {"REV", F_ENUM, 0, 1, 0, N_SLC_REV, 0},
         {"DCAY", F_TIME, 0, 127, 127, 0, 0},
-        {"TONE", F_INT, 0, 127, 127, 0, 0},
+        {"TONE", F_INT, FELUCCA_SAMPLER_ONLY ? -64 : 0, 127, 127, 0, 0},
     },
     .presets = SLICE_PRESETS,
     .npresets = NELEM(SLICE_PRESETS),

@@ -36,6 +36,10 @@ static uint32_t pow2_q16(int32_t d16)
     uint32_t r = pitch_inc(1600 + u % 192u) / (pitch_inc(1600) >> 16);   /* 2^(d/192) via the pitch table */
     return oct >= 16u ? r << (oct - 16u) : r >> (16u - oct);
 }
+#if FELUCCA_SAMPLER_ONLY
+/* FILTER: 0..127 is the low-pass every saved project holds, 127 open; -1..-64 a high-pass, about 15 Hz to 4 kHz. */
+static int32_t ko_highpass(int32_t value) { return (int32_t)(pow2_q16(-1536 - value * 24) >> 2); }
+#endif
 
 /* ---- user sample slots (loaded from the web editor into flash, see web/EDITOR_PROTOCOL.md)
  * 3 slots of 80 KiB at flash 0xA0000.. (Felucca data region), read through the plain XIP
@@ -275,6 +279,10 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     uint32_t r = pow2_q16(d16), stepq = (r >> 8) * (z->rate >> 8);   /* Q16 samples per output */
     int32_t bits = p[P_E2], lp = 4000 + ((clamp((p[P_E4] << 8) + m->cutoff, 0, 127 << 8) * 28767) >> 15);
     int32_t drv = p[P_E6], sh = bits / 10;
+#if FELUCCA_SAMPLER_ONLY
+    int32_t hp = p[P_E4] >> 15;                         /* all ones for a high-pass */
+    if (hp) lp = ko_highpass(p[P_E4]);
+#endif
     int loop = p[P_E3];
 #if FELUCCA_KO
     if (ko_kit(t)) loop = 0;
@@ -308,7 +316,12 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
         if (drv)
             s = softclip(s + (((s >> 2) * (drv * 150)) >> 11));   /* = s * drv * 600 / 32768, no overflow */
         v->s[7] += mulq15(s - v->s[7], lp);           /* gentle tone control (CUT) */
+#if FELUCCA_SAMPLER_ONLY
+        s = (s & hp) + (v->s[7] ^ hp);                /* input - low-pass, or the low-pass: no branch */
+        out[i] += voice_amp(s, m, i) << 1;
+#else
         out[i] += voice_amp(v->s[7], m, i) << 1;
+#endif
         if (v->s[6])
             break;
     }
@@ -323,7 +336,7 @@ static const engine_t ENG_SAMPLE = {
         {"TUNE", F_SEMI, -24, 24, 0, 0, 0},
         {"BITS", F_INT, 0, 127, 0, 0, 0},
         {"LOOP", F_ENUM, 0, 1, 1, N_ONOFF_E, 0},
-        {"CUT", F_INT, 0, 127, 127, 0, 0},
+        {"CUT", F_INT, FELUCCA_SAMPLER_ONLY ? -64 : 0, 127, 127, 0, 0},
         {"-", F_INT, 0, 0, 0, 0, 0},
         {"DRV", F_PCT, 0, 127, 0, 0, 0},
 #if FELUCCA_KO
