@@ -8,7 +8,7 @@ mkdir -p "$OUT"
 CC=${CC:-cc}
 PYTHON=${PYTHON:-python3}
 PROFILE='-DFELUCCA_SAMPLER_ONLY=1 -DFELUCCA_KO_DUAL=1'
-for test in pigeon_workspace_test pigeon_prune_test pigeon_settings_test ko_test ko_sequence_test pigeon_ui_test pigeon_piano_test pigeon_poly_test pigeon_note_timing_test pigeon_note_screen_test pigeon_upstream_backport_test pigeon_pattern_edit_test pigeon_queue_test pigeon_scratch_test pigeon_rec_button_test pigeon_ui_isolation_test pigeon_boot_test ko_arrange_test pigeon_workflow_test pigeon_expansion_test pigeon_performance_test pigeon_live_tools_test pigeon_screen_test ko_playpoint_test ko_chop_workflow_test pigeon_chop_finish_test; do
+for test in pigeon_workspace_test pigeon_prune_test pigeon_settings_test ko_test ko_sequence_test pigeon_ui_test pigeon_piano_test pigeon_poly_test pigeon_note_timing_test pigeon_clock_test pigeon_note_screen_test pigeon_upstream_backport_test pigeon_pattern_edit_test pigeon_queue_test pigeon_scratch_test pigeon_rec_button_test pigeon_ui_isolation_test pigeon_boot_test ko_arrange_test pigeon_workflow_test pigeon_expansion_test pigeon_performance_test pigeon_live_tools_test pigeon_screen_test ko_playpoint_test ko_chop_workflow_test pigeon_chop_finish_test; do
     $CC -O1 -w $PROFILE -Ibuild/gen -Ifirmware/src "tests/$test.c" -lm -o "$OUT/$test"
     "$OUT/$test"
 done
@@ -43,6 +43,10 @@ $CC -O1 -w -Ifirmware/src tests/usb_sample_test.c -lm -o "$OUT/usb_sample_test"
 $CC -O1 -Wall -Wextra tests/usb_sample_flash_test.c -o "$OUT/usb_sample_flash_test"
 "$OUT/usb_sample_flash_test"
 "$OUT/usb_sample_test"
+$CC -O1 -w -Ifirmware/src tests/pigeon_usb_desc_test.c -o "$OUT/pigeon_usb_desc_test"
+"$OUT/pigeon_usb_desc_test"
+$CC -O1 -w tests/midi_uart_test.c -o "$OUT/midi_uart_test"
+"$OUT/midi_uart_test"
 $CC -O1 -w -Ibuild/gen -Ifirmware/src tests/ko_usb_sample_test.c build/ko-host/*.o -lm -o "$OUT/ko_usb_sample_test"
 "$OUT/ko_usb_sample_test"
 $CC $SAN -w -Ibuild/gen -Ifirmware/src tests/ko_usb_sample_test.c build/ko-host-san/*.o -lm -o "$OUT/ko_usb_sample_test-san"

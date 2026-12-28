@@ -1807,6 +1807,9 @@ static void events_block(uint32_t n)
                 else
                     midi_clock_transport(status, ms);
             }
+        } else if (status == 0xF2u) {
+            if (clock_mode == source)
+                midi_clock_locate(d1 | d2 << 7);
         } else
             midi_event(st, ch, d1, d2);
     }

@@ -87,7 +87,7 @@ static int lfo(void)
             midi_clock_pulse(ms);
         t->lfo_ph = 0;
         ok = midi_beat_samples == 26460u && fabs(lfo_cycles(t, 26460u * 4u / CTL) - (double)(26460u * 4u / CTL) * CTL / 26460.0) < 1e-4;
-        for (i = 0; i < 13u; i++, ms += 30u)        /* slower: 83 BPM */
+        for (i = 0; i < 73u; i++, ms += 30u)        /* slower: 83 BPM (a whole beat is measured) */
             midi_clock_pulse(ms);
         t->lfo_ph = 0;
         ok &= midi_beat_samples == 31752u && fabs(lfo_cycles(t, 31752u * 2u / CTL) - (double)(31752u * 2u / CTL) * CTL / 31752.0) < 1e-4;
@@ -318,7 +318,7 @@ static int nudge(void)
     t->seq_pos = P16 - 10u;
     seq_tick(t, CTL);                                /* step 2 starts: its play latched at 6/16 */
     ok = t->seq_idx == 1u && t->nd_late == 6u * P16 / 16u + 1u;
-    for (i = 0; i < 13u; i++)
+    for (i = 0; i < 73u; i++)
         midi_clock_pulse(2000u + 50u * i);           /* 50 BPM: the step twice as long */
     ok &= t->nd_late > 2u * (6u * P16 / 16u) - 8u && t->nd_late < 2u * (6u * P16 / 16u) + 8u;
     seq_stop();
