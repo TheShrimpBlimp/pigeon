@@ -20,5 +20,14 @@ int main(void){
  bad+=check("retired scratch preferences are not activated",!ko_scratch[0].rate && !ko_scratch[0].cents);
  int rc=ko_store_sector(1);
  bad+=check("saving active metadata preserves retired scratch bytes",(rc==0 || rc==3) && !memcmp((uint8_t *)ko_flash+off,&saved,sizeof saved));
+ int32_t mixed[CTL],before[CTL];vmod_t mod={0};
+ for(uint32_t k=0;k<CTL;k++)mixed[k]=(int32_t)(100+k);
+ memcpy(before,mixed,sizeof before);
+ const uint32_t retired[]={1,3};
+ for(uint32_t k=0;k<2;k++){
+  track_t *t=trk+retired[k];t->v[0].active=1;
+  slice_render(t,&t->v[0],mixed,CTL,&mod);
+  bad+=check("unsupported SLICE track preserves audio already mixed",!t->v[0].active&&!memcmp(before,mixed,sizeof mixed));
+ }
  printf("PIGEON legacy pruning: %s\n",bad?"FAILED":"PASSED");return !!bad;
 }

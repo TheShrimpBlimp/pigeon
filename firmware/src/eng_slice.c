@@ -848,7 +848,9 @@ static int32_t slice_amp(track_t *t, voice_t *v, int32_t adsr)
 static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
 #if FELUCCA_SAMPLER_ONLY
-    if(t==trk+1 || t>=trk+SAMPLER_PARTS){memset(out,0,n*sizeof *out);v->active=0;return;}
+    /* Renderers add to a shared mix: an unsupported track contributes nothing.
+     * Clearing out here would erase audio already rendered by other voices. */
+    if(t==trk+1 || t>=trk+SAMPLER_PARTS){v->active=0;return;}
 #endif
 
     const int16_t *p = t->p;
