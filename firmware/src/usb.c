@@ -539,7 +539,9 @@ no_cdc:;
     fm1_usb_ep4_txbuf(ep4tx);
 #if FELUCCA_USB_SAMPLE
     fm1_usb_ep4_rxbuf(usb_sample_packet);
-    sie_wr(S_INDEX,4);sie_wr(S_RXMAXP,46);sie_wr(S_RXCSR1,0x90);sie_wr(S_RXCSR2,0x40);
+    /* Match AC79 USB0 usb_g_ep_config (1023 via the byte-wide SIE)
+     * and felucca-bsp. The UAC descriptor and PCM check stay at 46. */
+    sie_wr(S_INDEX,4);sie_wr(S_RXMAXP,0xFF);sie_wr(S_RXCSR1,0x90);sie_wr(S_RXCSR2,0x40);
     usb_sample_reset(0);
 #endif
     sie_wr(S_INDEX, 4);

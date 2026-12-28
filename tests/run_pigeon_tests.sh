@@ -39,6 +39,8 @@ FELUCCA_SAMPLER_ONLY=1 FELUCCA_KO_SCRATCH=0 "$PYTHON" tests/target_budget.py
 FELUCCA_SAMPLER_ONLY=1 FELUCCA_KO_DUAL=1 "$PYTHON" tests/ko_storage_test.py
 "$PYTHON" tests/pigeon_gui_codec_test.py --node "${NODE:-node}"
 # USB receive and real NOR persistence, including failure and cancellation paths.
+$CC -O1 -w tests/pigeon_ep4_test.c -o "$OUT/pigeon_ep4_test"
+"$OUT/pigeon_ep4_test"
 $CC -O1 -w -Ifirmware/src tests/usb_sample_test.c -lm -o "$OUT/usb_sample_test"
 $CC -O1 -Wall -Wextra tests/usb_sample_flash_test.c -o "$OUT/usb_sample_flash_test"
 "$OUT/usb_sample_flash_test"

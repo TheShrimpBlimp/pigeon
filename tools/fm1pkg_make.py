@@ -40,6 +40,8 @@ BODY_MAX = KO_GROW_LO - 0x5000  # reserve the appended sample extent; marker sta
 MARK_OFF = 0x76FE0 - 0x4120
 MARK_MAGIC = 0x4D425243
 MARK_FORMAT = 1
+APP_FILE_LEN = KO_GROW_LO - 0x4120
+FILE_COMP = APP_FILE_LEN - 4
 COMP_OFF = MARK_OFF + 20
 APP_CRC_FIXED = 0x4352
 
@@ -181,6 +183,14 @@ def commit(app, marker_of=marker):
         raise SystemExit("the app has a stub and no body")
     a = bytearray(app[:STUB_LEN] + body + b"\xFF" * (KO_APP_SLOT - STUB_LEN - len(body)))
     a[MARK_OFF:MARK_OFF + 20] = marker_of(body)
+    # Exclude mutable KOPOOL3 from the boot file. Keep both the file
+    # and outer area CRCs stable across updates with the same stub.
+    if STUB_LEN + len(body) > FILE_COMP:
+        raise SystemExit("no room for file CRC compensation")
+    a[FILE_COMP:APP_FILE_LEN] = bytes(4)
+    a[FILE_COMP:APP_FILE_LEN] = compensate(bytes(a[:APP_FILE_LEN]), FILE_COMP, APP_CRC_FIXED)
+    if crc16_slow(a[:APP_FILE_LEN]) != APP_CRC_FIXED:
+        raise SystemExit("invalid boot file CRC")
     a[COMP_OFF:COMP_OFF + 4] = bytes(4)
     a[COMP_OFF:COMP_OFF + 4] = compensate(bytes(a), COMP_OFF, APP_CRC_FIXED)
     if crc16_slow(a) != APP_CRC_FIXED:
@@ -220,7 +230,8 @@ def flash_image(app, key, ko_storage=False):
     area = bytearray(b"\xFF" * blk)
     area[0x120:0x120 + app_slot] = app
     area[0x120 + app_slot:blk] = cfg_tool
-    ents = [entry(crc16(app), 0x120, app_slot, 0x82, 0xFF, 0, "app.bin"),
+    boot_file = app[:APP_FILE_LEN] if has_stub(app) else app
+    ents = [entry(crc16(boot_file), 0x120, len(boot_file), 0x82, 0xFF, 0, "app.bin"),
             entry(crc16(cfg_tool), 0x120 + app_slot, len(cfg_tool), 0x82, 0xFF, 0, "cfg_tool.bin"),
             # region descriptors; the bytes after the names are SDK packer fields (VM size, "CODE", "AUTO")
             entry(0xFFFF, 0x93000, 352256, 0x12, 0x80, 0, bytes.fromhex("564d00ffffffffffffffffff00800000")),

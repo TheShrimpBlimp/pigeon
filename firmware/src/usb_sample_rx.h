@@ -6,7 +6,9 @@
 #endif
 #define USB_SAMPLE_N 2048u
 static int16_t usb_sample_pcm[USB_SAMPLE_N] USB_SAMPLE_POOL;
-static uint8_t usb_sample_packet[64+4] __attribute__((aligned(4))) USB_SAMPLE_POOL;
+/* Preserve the F1 DMA landing area independently of the 46-byte
+ * stream limit. Only the reported, validated bytes enter the ring. */
+static uint8_t usb_sample_packet[256] __attribute__((aligned(4))) USB_SAMPLE_POOL;
 static struct {
     volatile uint32_t write, read, fault, frames, peak;
     volatile uint8_t armed, alt;

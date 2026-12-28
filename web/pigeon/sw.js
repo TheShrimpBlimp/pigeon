@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Bump this version whenever a shipped runtime asset changes.
-const CACHE = "pigeon-library-v43";
+const CACHE = "pigeon-library-v44-boot2";
 const ASSETS = [
   "./",
   "index.html",
