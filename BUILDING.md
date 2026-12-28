@@ -139,3 +139,18 @@ local candidate and short physical smoke test. Candidate generation does not
 flash, publish, tag or push a release. Keep the generated manifest and checksums
 with the package actually tested. Full host/recovery/reader and browser checks
 are required for this release; see the final validation report under `build/`.
+
+## 1.0 development hardware safeguards
+
+The current development source supports the known `0x856014` and `0xB36014`
+flash IDs in the app and update loader. Device validation of this candidate is
+pending; see [the hardware matrix](docs/PIGEON_V10_HARDWARE_TEST.md). Generate a
+read-only report on a running candidate with:
+
+```sh
+.venv/bin/python tools/fm1_install.py --info --diagnostics
+```
+
+Candidate folders include the GPL/MPL notices and record each physical chip's
+verification as pending. Preparing a candidate does not flash, publish or replace
+a bootloader.

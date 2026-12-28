@@ -9,7 +9,7 @@ Reference revision: aa5875af20e3046ee161f988c5d91d3ae66d0c74.
 Charge the FM1 fully. Use a USB data cable directly to the computer, without a
 hub; keep the computer awake. When coming from another custom firmware, use
 [TransitFM1](https://quixotic7.github.io/TransitFM1/) as the stopover before
-installing PIGEON. TransitFM1 is currently host-tested only. Follow its supported-source
+installing PIGEON. TransitFM1 0.1.4 documents device tests; consult its current compatibility notes. Follow its supported-source
 instructions and documented alternatives if your firmware is refused. Back up your instrument and keep it connected
 until the installer verifies the restarted identity.
 
@@ -70,3 +70,36 @@ FM1 verification; host tests and target compilation cannot establish those resul
 The stub is pinned in firmware/stub/stub.lock. Intended stub changes require a
 version bump and FM1_STUB_LOCK=update when building, with the renewed first-sector
 window documented in release notes. No hardware is flashed by the build or tests.
+
+## 1.0 development: flash compatibility and diagnostics
+
+The development app and update loader recognize both known 1 MiB flash parts:
+Puya P25Q80 (`0x856014`) and UC25HQ80 (`0xB36014`). Unknown parts remain read-only.
+This does not increase the sample bank or establish physical compatibility by
+itself. Both-chip host models pass; the current candidate still needs device
+checks on each chip. The maintainer currently has only the older part.
+
+Use `tools/fm1_install.py --info --diagnostics` to read the current PIGEON
+candidate's chip ID, power-startup status, clock registers, supply snapshots,
+reset/crash state and late flash operations. The command performs no flash writes.
+Older firmware may not expose the report; M-Flasher's Device Info / Flash Chip
+is another way to identify the part. A previous release's acceptance record
+cannot validate this candidate.
+
+Late flash operations are allowed to finish before execution returns to flash.
+An operation that remains busy at the extended bound resets the NOR and chip
+from RAM. PIGEON retains its USB receive service during page programming.
+
+The candidate's checked stock-power startup leaves the clock unchanged. If
+startup fails, the next warm start skips the supply sequence; diagnostics report
+FAILED or SKIPPED, and the UI reports safe start. A full power-on retries it.
+This fallback is not a substitute for validating the startup on real devices.
+
+The app-only updater refuses stock V16's different boot-area layout. Follow
+M-VAVE's updater or M-Flasher's documented route when a boot-area change is
+required, keeping a whole-device backup. A stock V15/V16 detour does not add
+new-chip support to an older custom firmware. PIGEON does not install or replace
+m-bootloader automatically.
+
+Follow the [1.0 hardware matrix](PIGEON_V10_HARDWARE_TEST.md) for installation,
+full-power-cycle save readback and subsequent upgrades on each chip type.

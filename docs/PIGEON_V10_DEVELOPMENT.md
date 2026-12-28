@@ -67,10 +67,18 @@ PIGEON preserves legacy packed FM patches directly through project restore/captu
 
 With Scratch disabled, its input branches, tuning, runtime initialization, settings activation and announcements are excluded. Existing Scratch metadata is preserved as opaque bytes when the shared metadata sector is rewritten. Active sample reverse is unaffected.
 
-The target profile audit now rejects retired synth/arp algorithms and obsolete kit/synth/Scratch workspace symbols, including compiler-split globals. Target flash/RAM measurements still require Docker repair and a fresh build. Baseline source used by compatibility and golden regression tests is retained; it is excluded from the PIGEON product image.
+The target profile audit now rejects retired synth/arp algorithms and obsolete kit/synth/Scratch workspace symbols, including compiler-split globals. Current target flash/RAM measurements are recorded in the non-musical upgrade report below. Baseline source used by compatibility and golden regression tests is retained; it is excluded from the PIGEON product image.
 
 ## Docker recovery and target rebuild, 2026-11-01
 
 Docker's orphaned backend was terminated after the VM had stopped, and Desktop restarted on its existing data disk. Its engine, amd64 container write/sync test and firmware compilation/package writes succeeded; existing images, volumes and the devkit container were not deleted.
 
 The latest source now builds successfully: application 352,376 B; interrupt-side RAM 50,856 / 65,536 B; pool 355,492 / 376,832 B. The growth reserve, 500 KiB usable sample bank and strict legacy-code audit pass. The final static target budget check flags `slice_render` at cost 1,998 against baseline 453 (+10% allowed). That failure has not been waived or rebaselined and needs review before treating this as a flash-ready candidate. Hardware tests remain pending. The broader product suite was not rerun in full during Docker recovery.
+
+## Flash/startup improvements and current validation
+
+See [the non-musical upgrade report](PIGEON_V10_NONMUSICAL_UPGRADES.md) for the
+new-chip support, busy-safe writes, startup guards, diagnostics and installer
+changes. It supersedes the earlier Docker/budget blocker above: the current
+target builds and passes the unchanged budget gate. Both physical chip variants
+still need the [current candidate's hardware checks](PIGEON_V10_HARDWARE_TEST.md).
