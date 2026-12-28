@@ -151,3 +151,18 @@ Reference revision: `aa5875af20e3046ee161f988c5d91d3ae66d0c74`.
 Their copyright notices are retained. PIGEON uses its own KOPOOL2 flash layout;
 see [recovery details](docs/PIGEON_RECOVERY.md). The linked Felucca and ChoralRoot
 credits in the tools follow ChoralRoot's explicit foundation attribution.
+
+## FM1 flash and startup safeguards (1.0 development)
+
+`firmware/hal/fm1_flash_access.h`, `fm1_cpu1_stop.h`, `fm1_flash_wait.h` and
+`firmware/loader/ldr_record.h` retain MPL-2.0 and their authors' notices. Adapted
+from [felucca-bsp](https://github.com/hugelton/felucca-bsp): Kerem Kilic's flash
+access/CPU1 stop code (014add8 plus ICFG review), Julius Vitkauskas's busy-safe
+completion (2d37ec8), and the loader's record preservation (249f81d; Hügelton
+Instruments, Charles Vestal and henri/hdavid). Source files include PIGEON's
+adaptations; the MPL text is in `LICENSES/MPL-2.0.txt`.
+
+`firmware/hal/fm1_power.h` is adapted from Kerem Kilic's Melodee stock V15 power
+startup, reference main `165d177`, GPL-3.0-only. The safe-start breadcrumb design
+was informed by JIANT `8684ab3`. The short/full update identity follows the
+PERF-1 / felucca-bsp / X0X interoperability scheme. Original notices remain.

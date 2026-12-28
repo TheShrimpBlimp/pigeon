@@ -14,6 +14,7 @@
 #define FELUCCA_OTA_DRYRUN 0
 
 static uint8_t nor[0x100000], *logical;
+static uint8_t record_neighbors[4096];
 static size_t logical_len;
 static uint8_t rx[1024];
 static uint32_t rx_len, rx_full, now_ms, requests, erases, bad_range, record_cleared, f0_asked;
@@ -96,7 +97,7 @@ static int ldr_prog(uint32_t off, const void *p, uint32_t n)
 {
     const uint8_t *s = p;
     uint32_t i;
-    if (off < 0x4000u || off + n > 0x93000u || ((off & 0xFFu) + n) > 256u) bad_range++;
+    if (off < 0x4000u || off + n > 0xFC000u || (off >= 0x97000u && off < 0xE0000u) || ((off & 0xFFu) + n) > 256u) bad_range++;
     for (i = 0; i < n; i++) nor[off + i] &= s[i];
     if (flash_audit) flash_audit(off);
     return 0;
@@ -196,10 +197,12 @@ int main(int argc, char **argv)
     }
     {
         uint8_t r[112] = {0};
-        r[2] = 0x0D; r[3] = 0x5A; r[4] = 0x01; r[5] = 0x5A; r[6] = 0x41; r[7] = 0x54;
+        r[2] = 0x0D; r[3] = 0x5A; r[4] = 0x01; r[5] = 0x5A; r[6] = 0x41; r[7] = 0x54; r[8]=0x80; r[12]=0xA8;
         ota_wr16(r, ota_crc16(r + 2, 78, 0));
         memcpy(nor + 0xE4F00, r, sizeof r);
+        memset(nor+0xE8000,0xA5,4096);
         memcpy(nor + 0xE8F00, r, sizeof r);
+        memcpy(record_neighbors,nor+0xE8000,4096);
         for (i = 0; i < 0x1000u; i++) nor[0xA0000 + i] = (uint8_t)(i * 7u);
         memcpy(nor + 0xA0F00, r, sizeof r);
         memcpy(user, nor + 0xA0000, sizeof user);
@@ -258,7 +261,10 @@ int main(int argc, char **argv)
     bad += check("flash head [0, 0x4000) untouched", !memcmp(nor, head, sizeof head));
     bad += check("finish asked (0xF0000000)", f0_asked >= 1);
     bad += check("update records cleared (RAM + flash 0xE4F00, the stock firmware's 0xE8F00)",
-                 record_cleared && nor[0xE4F06] == 0xFF && nor[0xE8F06] == 0xFF);
+                 record_cleared && nor[0xE4F06] == 0xFF && nor[0xE8F06] == 0);
+    bad += check("stock VM neighbors survive update-record cleanup",
+                 !memcmp(nor+0xE8000,record_neighbors,0xF00) &&
+                 !memcmp(nor+0xE8F08,record_neighbors+0xF08,4096-0xF08));
     bad += check("user data in Felucca's store that looks like a record is kept", !memcmp(nor + 0xA0000, user, sizeof user));
     bad += check("no write outside the allowed windows", bad_range == 0);
     /* same package again: nothing to erase */

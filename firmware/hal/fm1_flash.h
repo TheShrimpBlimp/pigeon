@@ -13,6 +13,8 @@
 #include <stdint.h>
 #include "fm1_xip.h"
 #include "ko_layout.h"
+#include "fm1_flash_id.h"
+#include "fm1_flash_access.h"
 
 #define RAMFN  __attribute__((section(".ram_text"), noinline, used))
 #define RAMINL static inline __attribute__((always_inline))
@@ -36,31 +38,7 @@ static inline void *fl_far(void *p) { void *volatile q = p; return q; }
 #define T4_CNT          REG32(0x10804u)            /* TIMER4, 24 MHz free-running */
 
 #define FL_XIP(off)     FM1_XIP(off)              /* fm1_xip.h */
-#define FL_DATA_LO      0x00097000u                /* Felucca main store */
-#define FL_DATA_HI      0x000E0000u
-#define FL_GLOB_LO      0x000FC000u                /* Felucca superblock / globals */
-#define FL_GLOB_HI      0x000FF000u
-#define FL_OTA_LO       0x000E0000u                /* M-UPGRADE loader staging, ota.c */
-#define FL_OTA_HI       0x000E5000u
-#define FL_AUTO_LO      0x000E5000u                /* 1.2: the autosave (storage.c OBJ_AUTOSAVE), A/B, just above */
-#define FL_AUTO_HI      0x000E7000u                /* the OTA staging */
-#define FL_VBANK_LO     0x000E7000u                /* 1.4.1: the FM6 voice bank (fm6_vbank.c), the sector above */
-#define FL_VBANK_HI     0x000E8000u                /* (below the stock OTA's VM backup, 0xE8000: never written) */
-/* [off, off + n) inside [lo, hi), without wrapping: off + n can overflow, and
- * the 1 MiB part ignores the high address bits, so a wrapped range lands low. */
-#define FL_IN(off, n, lo, hi) ((uint32_t)(off) >= (lo) && (uint32_t)(off) <= (hi) && \
-                               (uint32_t)(n) <= (hi) - (uint32_t)(off))
-/* Felucca's own store (projects, user samples; settings; the autosave and the FM6 voice bank: one range) */
-#define FL_STORE_OK(off, n) (FL_IN(off, n, FL_DATA_LO, FL_DATA_HI) || FL_IN(off, n, FL_GLOB_LO, FL_GLOB_HI) || \
-                             FL_IN(off, n, FL_AUTO_LO, FL_VBANK_HI) || \
-                             (FELUCCA_KO_STORAGE && (FL_IN(off, n, KO_APP_HI, KO_APP_DATA_HI) || \
-                                                    FL_IN(off, n, KO_TOP_LO, KO_TOP_HI) || \
-                                                    FL_IN(off, n, KO_GROW_LO, KO_EXTRA_HI))))
-/* Where the RAM driver may erase / program. The app build allows only its own
- * data regions; the update loader (firmware/loader) defines its own window. */
-#ifndef FL_RANGE_OK
-#define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_IN(off, n, FL_OTA_LO, FL_OTA_HI))
-#endif
+#include "fm1_flash_policy.h"
 
 typedef struct { uint32_t sfc_con, spi_con; } fl_saved_t;
 
@@ -105,6 +83,7 @@ RAMINL void fl_wren(void) { fl_cs(0); fl_tx(0x06); fl_cs(1); }
 RAMINL int fl_enter(fl_saved_t *s)
 {
     uint32_t mode;
+    if (!fm1_flash_access_ok()) return -1;
     fl_cache_idle();
     s->sfc_con = SFC_CON;
     s->spi_con = SPI0_CON;
@@ -143,20 +122,11 @@ RAMINL void fl_inval(uint32_t off, uint32_t len)
 #ifndef FL_PROGRAM_POLL
 #define FL_PROGRAM_POLL() ((void)0)
 #endif
-RAMINL int fl_wait_ready(uint32_t max_us, uint32_t *took_us, int program)
-{
-    uint32_t t0 = T4_CNT, dt;
-    for (;;) {
-        if (program) FL_PROGRAM_POLL();
-        dt = (T4_CNT - t0) / 24u;
-        if (!(fl_rdsr(0x05) & 1u)) { *took_us = dt; return 0; }
-        if (dt > max_us) { *took_us = dt; return -4; }
-    }
-}
+#include "fm1_flash_wait.h"
 
 /* ---- entry points: IRQs OFF, args/buffers in RAM ---- */
 
-static RAMFN uint32_t fl_jedec_ram(void)                 /* expect 0x856014 */
+static RAMFN uint32_t fl_jedec_ram(void)                 /* Puya P25Q80 or UC25HQ80 */
 {
     fl_saved_t s; uint32_t id;
     if (fl_enter(&s)) return 0;
@@ -178,16 +148,18 @@ static RAMFN uint32_t fl_status_ram(void)                /* SR1 | SR2 << 8 */
 
 static RAMFN int fl_erase4k_ram(uint32_t off, uint32_t *took_us)
 {
-    fl_saved_t s; int rc;
-    if (!FL_RANGE_OK(off, 0x1000u) || (off & 0xFFFu))
+    fl_saved_t s; int rc; uint32_t issued;
+    if (!fm1_flash_known(fm1_flash_id)) return -6;
+    if (!FL_WRITE_OK(off, 0x1000u) || (off & 0xFFFu))
         return -1;
     if (fl_enter(&s)) return -2;
     fl_wren();
     if (!(fl_rdsr(0x05) & 2u)) rc = -3;           /* WEL did not set */
     else {
+        issued = T4_CNT;
         fl_cs(0); fl_tx(0x20); fl_addr(off); fl_cs(1);
         fl_inval(off, 4096u);
-        rc = fl_wait_ready(500000u, took_us, 0);     /* generic NOR max 400 ms */
+        rc = fl_wait_issued(issued, 500000u, 2000000u, took_us, 0);     /* generic NOR max 400 ms */
     }
     fl_exit(&s);
     return rc;
@@ -195,18 +167,20 @@ static RAMFN int fl_erase4k_ram(uint32_t off, uint32_t *took_us)
 
 static RAMFN int fl_prog_ram(uint32_t off, const uint8_t *src, uint32_t n, uint32_t *took_us)
 {
-    fl_saved_t s; int rc; uint32_t i;
-    if (!FL_RANGE_OK(off, n) ||
+    fl_saved_t s; int rc; uint32_t i, issued;
+    if (!fm1_flash_known(fm1_flash_id)) return -6;
+    if (!FL_WRITE_OK(off, n) || !FL_RAM_OK(src, n) ||
         n == 0 || n > 256u || ((off & 0xFFu) + n) > 256u) return -1;    /* one page, no wrap */
     if (fl_enter(&s)) return -2;
     fl_wren();
     if (!(fl_rdsr(0x05) & 2u)) rc = -3;
     else {
+        issued = T4_CNT;
         fl_cs(0); fl_tx(0x02); fl_addr(off);
         for (i = 0; i < n; i++) fl_tx(src[i]);
         fl_cs(1);
         fl_inval(off, n);
-        rc = fl_wait_ready(10000u, took_us, 1);      /* generic NOR max 3 ms */
+        rc = fl_wait_issued(issued, 10000u, 50000u, took_us, 1);      /* generic NOR max 3 ms */
     }
     fl_exit(&s);
     return rc;
@@ -215,6 +189,7 @@ static RAMFN int fl_prog_ram(uint32_t off, const uint8_t *src, uint32_t n, uint3
 static RAMFN int fl_read_ram(uint32_t off, uint8_t *dst, uint32_t n)   /* 0x0B fast read */
 {
     fl_saved_t s; uint32_t i;
+    if (!FL_READ_OK(off, n) || !FL_RAM_OK(dst, n)) return -1;
     if (fl_enter(&s)) return -2;
     fl_cs(0); fl_tx(0x0B); fl_addr(off); fl_tx(0xFF);
     for (i = 0; i < n; i++) dst[i] = fl_rx();
@@ -229,18 +204,15 @@ static RAMFN int fl_read_ram(uint32_t off, uint8_t *dst, uint32_t n)   /* 0x0B f
  * as an unencrypted XIP window (as the SDK's IOCTL_SET_VM_INFO does). */
 static void fl_plain_window_init(void)
 {
+    uint32_t f = irq_save();
     SFCENC_CON &= (uint8_t)~2u;
     SFCENC_UNENC_L = FL_XIP(FELUCCA_KO_STORAGE ? KO_GROW_LO : 0x93000u);
     SFCENC_UNENC_H = 0x07FFFFFFu;
     SFCENC_CON |= 2u;
-    __asm__ volatile("cli" ::: "memory");
     fl_inval(FELUCCA_KO_STORAGE ? KO_GROW_LO : 0x93000u,
              0x100000u - (FELUCCA_KO_STORAGE ? KO_GROW_LO : 0x93000u));
-    __asm__ volatile("csync\n\tsti" ::: "memory");
+    irq_restore(f);
 }
-
-static inline uint32_t irq_save(void) { __asm__ volatile("cli" ::: "memory"); return 0; }
-static inline void irq_restore(uint32_t f) { (void)f; __asm__ volatile("csync\n\tsti" ::: "memory"); }
 
 static int fl_erase4k(uint32_t off, uint32_t *took_us)
 {
@@ -253,6 +225,8 @@ static int fl_erase4k(uint32_t off, uint32_t *took_us)
 static int fl_write(uint32_t off, const uint8_t *src_ram, uint32_t n)
 {
     uint32_t took;
+    if (!n) return 0;
+    if (!FL_WRITE_OK(off,n) || !FL_RAM_OK(src_ram,n)) return -1;
     while (n) {
         uint32_t chunk = 256u - (off & 0xFFu);
         int rc;
@@ -270,6 +244,7 @@ static int fl_write(uint32_t off, const uint8_t *src_ram, uint32_t n)
 /* Read back through XIP (needs fl_plain_window_init) and compare. */
 static int fl_verify_xip(uint32_t off, const uint8_t *ref, uint32_t n)
 {
+    if (!FL_READ_OK(off,n) || !FL_RAM_OK(ref,n)) return -1;
     const volatile uint8_t *p = (const volatile uint8_t *)FL_XIP(off);
     uint32_t i;
     for (i = 0; i < n; i++) if (p[i] != ref[i]) return -(int)(i + 1);

@@ -106,6 +106,8 @@ static int ldr_check(uint32_t fl_off, uint32_t fl_size, uint32_t want, uint16_t 
     return crc == want ? 0 : -12;
 }
 
+#include "ldr_record.h"
+
 #define PIGEON_MARK_SEC 0x76000u
 #define PIGEON_MARK_OFF 0x76FE0u
 /* Copyright (C) 2026 ChoralRoot FM-1 contributors: commit-last recovery. */
@@ -254,16 +256,20 @@ static int ldr_session(void)
         if (!ota_read(0xF0000000u, sec, 8))
             break;
     if (i == 4u) return -16; /* No successful finish: retain recovery state. */
-    ldr_record_clear();
     for (s = LDR_REC_HI; s > LDR_REC_LO; s -= 0x1000u) {   /* flash records: 4K boundary - 256 */
         uint8_t r[80];
         if (s - 0x1000u >= LDR_DATA_LO && s - 0x1000u < LDR_DATA_HI)
             continue;                                    /* Felucca's store: user data that may look like one */
         if (s-0x1000u >= KO_TOP_LO && s-0x1000u < KO_TOP_HI) continue;
-        if (ldr_fread(s - 0x100u, r, 80))
-            break;
-        if (ota_rd16(r + 6) == 0x5441u && ota_rd16(r) && ota_rd16(r) == ota_crc16(r + 2, 78, 0))
-            ldr_erase(s - 0x1000u);
+        if (ldr_fread(s - 0x100u, r, 80)) return -18;
+        if (!ldr_is_record(r)) continue;
+        /* Invalidate only the record. Only our own staging sector is erased
+         * normally; fall back to erasing a record that could not be killed. */
+        if (s - 0x100u == OTA_RES || ldr_record_kill(s - 0x100u, r)) {
+            if (ldr_erase(s - 0x1000u) || ldr_fread(s - 0x100u, r, 80) || ldr_is_record(r))
+                return -18; /* leave remaining flash records for a retry */
+        }
     }
+    ldr_record_clear();
     return 0;
 }

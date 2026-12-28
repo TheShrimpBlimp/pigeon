@@ -95,12 +95,14 @@
 #define FL_PROGRAM_POLL() usb_sample_flash_poll()
 #endif
 #include "fm1_flash.h"
+#include "pigeon_hardware.h"
 #include "storage_hw.c"
 #include "storage.c"
 #endif
 #include "upreset.c"             /* user presets (RAM mirror; flash with FELUCCA_FLASH) */
 #include "project.c"
 #if FELUCCA_OTA
+#define OTA_FLASH_ID fm1_flash_id
 #include "ota.c"
 #include "ota_hw.c"
 #include "editor.c"              /* web editor SysEx (needs the OTA SysEx plumbing) */

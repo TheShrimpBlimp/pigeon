@@ -410,6 +410,7 @@ static int ed_args_ok(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     switch (cmd) {
     case 110: return n==1u && a[0]<=1u;
+    case 111: return n==0u;
     case ED_INFO: case ED_DUMP: case ED_SMP_INFO: case ED_PING:
     case ED_UI_STATE: case ED_UI_PALETTES: case ED_LEARN_GET:
         return !n;
@@ -460,6 +461,18 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         (cmd >= ED_FM6B_BEGIN && cmd <= ED_FM6B_END))
         autosave_hold();                                /* (a transfer: no autosave meanwhile, project.c) */
     ed_begin(cmd);
+    if (cmd==111) {
+#if defined(FM1_IRQ_TARGET) && FELUCCA_FLASH
+        uint32_t values[15];
+        pigeon_hardware_values(values);
+        ed_b(1);
+        for (uint32_t k=0;k<15u;k++)
+            for (uint32_t shift=0;shift<35u;shift+=7u) ed_b(values[k] >> shift);
+#else
+        ed_b(0); /* hardware diagnostics unavailable in host/web builds */
+#endif
+        ed_send();return;
+    }
     if (cmd==110) {
         if (na!=1u || a[0]>1u) {ed_b(1);ed_send();return;}
         if (a[0]) {
@@ -534,6 +547,9 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         ed_b(0x57); ed_b(1); ed_b(NTRK);   /* 1.2: song sections with a slot per track (SONG ops 4..7) */
         ed_b(0x56); ed_b(1); ed_b(FM6_NBANK);   /* 1.4.1: FM6's voice bank (cmds 74..77; SLOT 9..40 = B1..B32) */
         ed_b(0x43); ed_b(1); ed_b(ML_N);   /* 1.5: MIDI LEARN's map (cmds 78, 79; editor_learn.c) */
+#if defined(FM1_IRQ_TARGET) && FELUCCA_FLASH
+        ed_b(0x48); ed_b(1); ed_b(111); /* read-only PIGEON hardware report v1 */
+#endif
         break;
     case ED_GET:
     case ED_SET:
