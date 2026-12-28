@@ -207,7 +207,7 @@ static void fm1_main(void)
         ko_pcm_poll();
 #endif
     }
-#if FELUCCA_FLASH && FELUCCA_SAMPLER_ONLY
+#if FELUCCA_FLASH && FELUCCA_SAMPLER_ONLY && !defined(FELUCCA_WEB)
     {
         fm1_power_boot_complete();
         if (fm1_power_status == FM1_POWER_FAILED) ui_message("POWER SETUP FAILED");
@@ -384,7 +384,7 @@ void fm1_cstart(void)
     fm1_boot.p3_rst = (uint8_t)p3;
     fm1_boot.rst_src = src;
     fm1_boot.wdt_con = (uint8_t)wdt;
-#if FELUCCA_FLASH && FELUCCA_SAMPLER_ONLY
+#if FELUCCA_FLASH && FELUCCA_SAMPLER_ONLY && !defined(FELUCCA_WEB)
     pigeon_hardware_boot();
 #endif
     fm1_main();
