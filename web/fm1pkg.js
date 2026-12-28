@@ -235,6 +235,8 @@ export async function sha256hex(bytes) {
 // Only the user's unmodified official V15 is accepted for a return to stock.
 // The digest pins every file, loader and flash layout; filenames are not evidence.
 export async function validateStockPackage(bytes) {
+  if (productOf(bytes) === 'FM-1_016')
+    throw new Error("V16 uses a different boot-area layout. This app-only updater cannot install it. Use M-VAVE’s updater or M-Flasher’s documented route; keep a whole-device backup.");
   if (bytes.length !== STOCK_V15_SIZE || await sha256hex(bytes) !== STOCK_V15_SHA256)
     throw new Error("Select the unmodified official FM-1 V15 file (FM-1.fwsc).");
   const pkg = new Package(bytes);

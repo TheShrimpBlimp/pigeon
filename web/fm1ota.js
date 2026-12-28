@@ -8,6 +8,7 @@
 // asks, we answer": cmd 0x30 read requests on the logical image.
 
 const HS_QUERY = [0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7];
+const HS_FULL = [0xF0, ...pack7([0,0x59,0x11,1,0,0,1,0xFE]), 0xF7];
 const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
 const MAXDATA = 512;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -57,12 +58,16 @@ function parseRequest(pkt) {
   return { fl: u[6], addr: (u[7] | (u[8] << 8) | (u[9] << 16) | (u[10] << 24)) >>> 0, len: u[11] | (u[12] << 8) | (u[13] << 16) };
 }
 
-function parseIdentity(pkt) {
+export function parseIdentity(pkt) {
+  if (!pkt || pkt[0] !== 0xF0 || pkt.at(-1) !== 0xF7) return null;
   const d = unpack7(pkt.slice(1, -1));
   if (d.length !== 34 || d[0] !== 0 || d[1] !== 0x59 || d[2] !== 0x11) return null;
-  const txt = String.fromCharCode(...d.slice(6, 33)).replace(/\0+$/, "");
+  // Older stock-compatible responders leave the identity length/check byte zero.
+  const legacy = !d[3] && !d[4] && !d[5] && !d[33];
+  if (!legacy && (d[3] !== 27 || d[4] || d[5] || ((~d.slice(6,33).reduce((a,b)=>a+b,0)) & 255) !== d[33])) return null;
+  const txt = String.fromCharCode(...d.slice(6, 33)).replace(/\0.*$/, "");
   const m = /^([^_]+)_(\d+)$/.exec(txt);
-  return m ? { text: txt, model: m[1], version: parseInt(m[2], 10) } : null;
+  return m ? { text: txt, model: m[1], version: parseInt(m[2], 10), flashId: (d[30]<<16)|(d[31]<<8)|d[32] } : null;
 }
 
 // Compatibility policy adapted from ChoralRoot FM-1 contributors (GPL-3.0-only).
@@ -130,7 +135,7 @@ class Link {
   close() { this.input.onmidimessage = null; }
 }
 
-async function handshake(link, tries = 3) {
+export async function handshake(link, tries = 3) {
   link.drain();
   for (let t = 0; t < tries; t++) {
     if (!link.send(HS_QUERY)) return null;
@@ -139,7 +144,18 @@ async function handshake(link, tries = 3) {
       const p = await link.read(end - Date.now());
       if (!p) break;
       const id = parseIdentity(p);
-      if (id) return id;
+      if (id) {
+        if (!IS_OTA(id) && /^[^_]+_\d{3}$/.test(id.text) && link.send(HS_FULL)) {
+          const fullEnd = Date.now() + 600;
+          while (Date.now() < fullEnd) {
+            const full = await link.read(fullEnd - Date.now());
+            if (!full) break;
+            const extended = parseIdentity(full);
+            if (extended && extended.model === id.model && extended.text.startsWith(id.text)) return extended;
+          }
+        }
+        return id;
+      }
     }
   }
   return null;
@@ -156,7 +172,7 @@ export class Updater {
     const outs = [...this.access.outputs.values()];
     for (const input of this.access.inputs.values()) {
       if (input.state === "disconnected") continue;
-      if (!/fm-1|felucca|ota|composite|sinco|usb-midi/i.test(input.name || "")) continue;   // never probe other gear
+      if (!/fm-1|felucca|pigeon|melodee|choralroot|ota|composite|sinco|usb-midi/i.test(input.name || "")) continue;   // never probe other gear
       const output = outs.find((o) => o.name === input.name && o.state !== "disconnected");
       if (!output) continue;
       try { await input.open(); await output.open(); } catch (_) { continue; }
@@ -180,13 +196,23 @@ export class Updater {
 
   // serve read requests until the device asks for one of the finish addresses; stops early
   // when the port disappears (lost: true) instead of waiting out idleMs
-  async serve(link, image, finishAddr, idleMs, onProgress) {
-    let served = 0, last = Date.now();
+  async serve(link, image, finishAddr, idleMs, onProgress, onDeviceProgress) {
+    let served = 0, last = Date.now(), devicePercent = -1;
     for (;;) {
       const pkt = await link.read(1000);
       if (!pkt) {
         if (link.lost) return { served, finished: false, lost: true };
         if (Date.now() - last > idleMs) return { served, finished: false };
+        continue;
+      }
+      const d = pkt[0]===240 && pkt.at(-1)===247 ? unpack7(pkt.slice(1,-1)) : [];
+      if (d.length===11 && d[0]===0 && d[1]===89 && d[2]===0x32 && d[3]===4 && !d[4] && !d[5] &&
+          ((~d.slice(6,10).reduce((a,b)=>a+b,0))&255)===d[10]) {
+        const done=d[6]|d[7]<<8,total=d[8]|d[9]<<8;
+        if(total && done<=total){
+          last=Date.now();const percent=Math.floor(done*100/total);
+          if(percent>devicePercent){devicePercent=percent;if(onDeviceProgress)onDeviceProgress(percent);}
+        }
         continue;
       }
       const r = parseRequest(pkt);
@@ -203,7 +229,7 @@ export class Updater {
         return { served, finished: false, lost: true };
       }
       served++;
-      if (onProgress) onProgress(served, r.addr);
+      if (onProgress && devicePercent < 0) onProgress(served, r.addr);
     }
   }
 
@@ -228,10 +254,17 @@ export class Updater {
   }
 
   // full install: running firmware -> loader -> new firmware
+  checkFlash(dev) {
+    if(dev.id.flashId && ![0x856014,0xB36014].includes(dev.id.flashId)) {
+      dev.link.close();throw fail("chip",`Unknown flash chip 0x${dev.id.flashId.toString(16)}; no update started.`);
+    }
+  }
+
   async install(image, product, onStep) {
     const step = onStep || (() => {});
     const dev = await this.find((id) => !IS_OTA(id));
     if (!dev) throw fail("notfound", "FM-1 not found (USB cable, and no other app using it?)");
+    this.checkFlash(dev);
     const [model] = product.split("_");
     if (dev.id.model !== model) { dev.link.close(); throw fail("model", `the device is ${dev.id.text}, the package is for ${product}`); }
     const policy = await this.compatibility(dev);
@@ -241,7 +274,7 @@ export class Updater {
     await sleep(2000);
     const s1 = await this.serve(dev.link, image, 0xE0000000, 8000, (n) => step("verify", n));
     dev.link.close();
-    if (!s1.finished) throw fail(s1.lost ? "lost" : "stopped", `the device ${s1.lost ? "was disconnected" : "stopped"} after ${s1.served} requests: nothing was written`);
+    if (!s1.finished) throw fail(s1.lost ? "lost" : "stopped", `the device ${s1.lost ? "was disconnected" : "stopped"} after ${s1.served} requests. Application installation was not confirmed; update staging may have changed. Reconnect and check the device before retrying.`);
     step("loader");
     await sleep(3000);
     const ota = await this.waitFor((id) => id.model === "ota-" + model, 30000);
@@ -260,9 +293,10 @@ export class Updater {
 
   // step 2 with the loader found by find()/waitFor()
   async write(ota, image, step) {
+    this.checkFlash(ota);
     ota.link.send(UPGRADE);
     await sleep(2000);
-    const s2 = await this.serve(ota.link, image, 0xF0000000, 180000, (n) => step("write", n));
+    const s2 = await this.serve(ota.link, image, 0xF0000000, 180000, (n) => step("write", n), (percent) => step("device-progress",percent));
     ota.link.close();
     return s2;
   }

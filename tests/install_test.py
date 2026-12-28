@@ -67,8 +67,9 @@ class FakeFM1:
     """a MIDI backend with one FM-1 on it"""
 
     def __init__(self, image, identity="FM-1_015", name="FM-1", unplug_after=None, after_write="FM-1_900",
-                 stall_after=None, bad_addr=None, info=None):
+                 stall_after=None, bad_addr=None, info=None, flash_id=0):
         self.info = info
+        self.flash_id = flash_id
         self.image, self.unplug_after, self.after_write = image, unplug_after, after_write
         self.stall_after, self.bad_addr = stall_after, bad_addr
         self.served = self.bad = self.upgrades = 0
@@ -101,7 +102,9 @@ class FakeFM1:
     def rx(self, d):
         if d == I.HS_QUERY:
             t = self.identity.encode()
-            self.tx(b"\xF0" + I.pack7(bytes([0, 0x59, 0x11, 0, 0, 0]) + t + bytes(28 - len(t))) + b"\xF7")
+            body=bytearray(t.ljust(27,b"\0"))
+            body[24:27]=self.flash_id.to_bytes(3,"big")
+            self.tx(b"\xF0"+I.pack7(bytes([0,0x59,0x11,27,0,0])+body+bytes([~sum(body)&255]))+b"\xF7")
         elif d == bytes([240,125,70,76,1,247]):
             if self.info is not None:
                 text=self.info.encode()[:24].ljust(24,b"\0")
@@ -195,6 +198,16 @@ def installs():
     ok(rc == 0 and dev.bad == 0 and dev.upgrades == 2 and dev.served == 11 and "done: the FM-1 runs FM-1_900" in out
        and "100%" in out, f"install: running -> loader -> Felucca ({dev.served} reads)")
 
+    for chip in (0x856014,0xB36014):
+        dev=FakeFM1(image,flash_id=chip)
+        rc,out,err=cli([p,"--yes"],dev)
+        ok(rc==0 and dev.bad==0 and dev.upgrades==2 and dev.identity=="FM-1_900",
+           f"both-stage install and restarted identity with flash 0x{chip:06X}")
+    dev=FakeFM1(image,flash_id=0x123456)
+    rc,out,err=cli([p,"--yes"],dev)
+    ok(rc==8 and dev.upgrades==0 and "Unknown flash chip" in err,
+       "unknown reported chip refused before starting either stage")
+
     dev = FakeFM1(image, identity="ota-FM-1_900", name="Felucca Update")
     rc, out, err = cli([p, "--yes"], dev)
     ok(rc == 0 and dev.bad == 0 and dev.upgrades == 1 and "update mode" in out, "install: device already in update mode -> finishes the write")
@@ -241,8 +254,8 @@ def errors():
 
     t0 = time.monotonic()
     rc, out, err = cli([p, "--yes"], FakeFM1(image, unplug_after=2))
-    ok(rc == 4 and "disconnected" in err and "nothing was written" in err and time.monotonic() - t0 < 3,
-       "unplugged in step 1 -> exit 4 'lost', nothing written")
+    ok(rc == 4 and "disconnected" in err and "installation was not confirmed" in err and time.monotonic() - t0 < 3,
+       "unplugged in step 1 -> exit 4 'lost', staging changes disclosed")
     t0 = time.monotonic()
     rc, out, err = cli([p, "--yes"], FakeFM1(image, identity="ota-FM-1_900", name="Felucca Update", unplug_after=3))
     ok(rc == 4 and "run the install again" in err and time.monotonic() - t0 < 3, "unplugged during the write -> exit 4 at once")
@@ -323,7 +336,7 @@ def compatibility():
     for ident,info in [("FM-1_000",None),("FM-1_900","FELUCCA SLOOP 2.2"),("FM-1_909","FELUCCA 0.9-BETA"),("FM-1_900",None),("FM-1_900","Other v1.0")]:
         dev=FakeFM1(image,identity=ident,info=info)
         rc,out,err=cli([p,"--yes"],dev)
-        ok(rc==8 and dev.upgrades==0 and "Return to the official V15" in err,"unsupported source refused before UPGRADE: "+str(info))
+        ok(rc==8 and dev.upgrades==0 and "TransitFM1" in err,"unsupported source refused before UPGRADE: "+str(info))
     dev=FakeFM1(image,identity="FM-1_900",info="PIGEON 0.1-dev")
     rc,out,err=cli([p,"--yes"],dev)
     ok(rc==0 and dev.upgrades==2,"PIGEON dev identity accepted only with read-only INFO")
