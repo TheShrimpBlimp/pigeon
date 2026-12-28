@@ -157,7 +157,7 @@ static int same_as(const uint8_t *dev, const uint8_t *c, uint32_t n, const uint8
 int main(void)
 {
 #if FELUCCA_SAMPLER_ONLY && !defined(FELUCCA_LOADER)
-    static const uint8_t product[] = {14, 3, 'P', 0, 'I', 0, 'G', 0, 'E', 0, 'O', 0, 'N', 0};
+    static const uint8_t product[] = {24, 3, 'P', 0, 'I', 0, 'G', 0, 'E', 0, 'O', 0, 'N', 0, ' ', 0, 'F', 0, 'M', 0, '-', 0, '1', 0};
     const uint8_t *product_desc = 0;
     uint16_t product_len = 0;
     check("PIGEON USB product name is returned to the host",

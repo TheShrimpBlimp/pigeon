@@ -44,6 +44,14 @@
 #ifndef FELUCCA_USB_SAMPLE
 #define FELUCCA_USB_SAMPLE 0
 #endif
+/* PIGEON puts its MIDI streaming interface after both audio ones (macOS 13-15: see AC_COLL below) */
+#ifndef FELUCCA_UAC_MIDI_LAST
+#if FELUCCA_UAC && FELUCCA_SAMPLER_ONLY
+#define FELUCCA_UAC_MIDI_LAST 1
+#else
+#define FELUCCA_UAC_MIDI_LAST 0
+#endif
+#endif
 #if FELUCCA_USB_SAMPLE && !FELUCCA_UAC
 #error "USB sampling requires USB audio"
 #endif
@@ -258,24 +266,28 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
  * MIDI listed first, the next look-up runs past the shortened list, the parser gives up before the audio
  * streaming interface and no audio device appears (MIDI still works). Listed last, MIDI is dropped at the
  * end of the walk and the audio streaming interface is parsed. The class spec gives the order no meaning
- * (Linux takes each listed interface on its own); FELUCCA_UAC_AS_FIRST=0: 1.0 .. 1.5's order (MIDI first). */
-#if FELUCCA_UAC_AS_FIRST
+ * (Linux takes each listed interface on its own); FELUCCA_UAC_AS_FIRST=0: 1.0 .. 1.5's order (MIDI first).
+ * FELUCCA_UAC_MIDI_LAST: the interfaces themselves in that order too, since macOS 13-15 still showed no audio device
+ * with MIDI at interface 1 (Felucca #322, 78ad72c, by David Hilowitz; here with PIGEON's recording interface). */
+#if FELUCCA_UAC_MIDI_LAST
+#define AC_COLL(a) (a) + 1, RX_COLL(a) (a) + 2 + FELUCCA_USB_SAMPLE
+#elif FELUCCA_UAC_AS_FIRST
 #define AC_COLL(a) (a) + 2, RX_COLL(a) (a) + 1
 #else
 #define AC_COLL(a) (a) + 1, (a) + 2 RX_COLL_LAST(a)
 #endif
 #if FELUCCA_USB_SAMPLE
-#define RX_COLL(a) (a) + 3,
+#define RX_COLL(a) (a) + 3 - FELUCCA_UAC_MIDI_LAST,
 #define RX_COLL_LAST(a) , (a) + 3
 #define D_RX_TERMINALS 12,0x24,2,3,0x01,0x01,0,1,0,0,0,0, 9,0x24,3,4,0x01,0x03,0,3,0,
-#define D_RX_AS(a) 9,4,(a)+3,0,0,1,2,0,0, 9,4,(a)+3,1,1,1,2,0,0, \
+#define D_RX_AS(s) 9,4,(s),0,0,1,2,0,0, 9,4,(s),1,1,1,2,0,0, \
     7,0x24,1,3,1,1,0, 11,0x24,2,1,1,2,16,1,0x22,0x56,0, \
     9,5,0x04,0x09,46,0,1,0,0, 7,0x25,1,0,0,0,0,
 #else
 #define RX_COLL(a)
 #define RX_COLL_LAST(a)
 #define D_RX_TERMINALS
-#define D_RX_AS(a)
+#define D_RX_AS(s)
 #endif
 #define D_AC(a)                                                                                      \
     9, 4, (a), 0, 0, 1, 1, 0, 0,                                                                     \
@@ -293,7 +305,7 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
 #else
 #define D_AC(a) 9, 4, (a), 0, 0, 1, 1, 0, 0, 9, 0x24, 1, 0x00, 0x01, 9, 0, 1, (a) + 1,
 #define D_AS(s)
-#define D_RX_AS(a)
+#define D_RX_AS(s)
 #endif
 #define D_MIDI(m)                                                                                    \
     9, 4, (m), 0, 2, 1, 3, 0, 0,                                                                     \
@@ -306,7 +318,11 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
     5, 0x25, 1, 1, 1,                                                                                \
     9, 5, 0x81, 2, 64, 0, 0, 0, 0,                                                                   \
     5, 0x25, 1, 1, 3,
-#define D_AUDIO(a) D_AC(a) D_MIDI((a) + 1) D_AS((a) + 2) D_RX_AS(a)   /* audio + MIDI from interface a */
+#if FELUCCA_UAC_MIDI_LAST
+#define D_AUDIO(a) D_AC(a) D_AS((a) + 1) D_RX_AS((a) + 2) D_MIDI((a) + 2 + FELUCCA_USB_SAMPLE)
+#else
+#define D_AUDIO(a) D_AC(a) D_MIDI((a) + 1) D_AS((a) + 2) D_RX_AS((a) + 3)   /* audio + MIDI from interface a */
+#endif
 #define AUD_NIF (2 + FELUCCA_UAC + FELUCCA_USB_SAMPLE)
 #define AUD_LEN (92 + (63 + FMT_LEN) * FELUCCA_UAC + 74 * FELUCCA_USB_SAMPLE)
 #define D_CDC(c)                                                                                     \
@@ -322,7 +338,7 @@ static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
     7, 5, 0x83, 2, 64, 0, 0,                               /* EP3 IN bulk */
 #define CDC_LEN 66                                         /* with its IAD */
 #define BCD_LO(cdc)                                                                                  \
-    (0x40 * FELUCCA_USB_SAMPLE + 0x10 * (FELUCCA_UAC + FELUCCA_UAC_48K) + 0x08 * FELUCCA_UAC_AS_FIRST + ((cdc) ? 0x01 + 2 * FELUCCA_USB_LAYOUT : 0))
+    (0x40 * FELUCCA_USB_SAMPLE + 0x10 * (FELUCCA_UAC + FELUCCA_UAC_48K) + 0x08 * (FELUCCA_UAC_AS_FIRST && !FELUCCA_UAC_MIDI_LAST) + 0x80 * FELUCCA_UAC_MIDI_LAST + ((cdc) ? 0x01 + 2 * FELUCCA_USB_LAYOUT : 0))
 #define D_DEV(bcdusb, cls, sub, proto, cdc)                                                          \
     18, 1, (bcdusb) & 0xFF, (bcdusb) >> 8, (cls), (sub), (proto), 64, 0x09, 0x12, FELUCCA_USB_PID & 0xFF, \
     FELUCCA_USB_PID >> 8, BCD_LO(cdc), 0x03, 1, 2, 0, 1
@@ -370,12 +386,14 @@ static uint8_t usb_cdc_on = FELUCCA_CDC_DEFAULT != 0;      /* the console is pre
 #define USB_CDC_ON 0
 #define AUD_IF 0u
 #endif
-#define UAC_AS_IF (AUD_IF + 2u)
+#define UAC_AS_IF (AUD_IF + 2u - FELUCCA_UAC_MIDI_LAST)
+#define USB_SAMPLE_AS_IF (AUD_IF + 3u - FELUCCA_UAC_MIDI_LAST)
 static const uint8_t STR0[4] = {4, 3, 0x09, 0x04};
 static const uint8_t STR1[] = {42, 3, 'H', 0, 0xFC, 0, 'g', 0, 'e', 0, 'l', 0, 't', 0, 'o', 0, 'n', 0, ' ', 0, 'I', 0,
                                'n', 0, 's', 0, 't', 0, 'r', 0, 'u', 0, 'm', 0, 'e', 0, 'n', 0, 't', 0, 's', 0};
 #if FELUCCA_SAMPLER_ONLY && !defined(FELUCCA_LOADER)
-static const uint8_t STR2[] = {14, 3, 'P', 0, 'I', 0, 'G', 0, 'E', 0, 'O', 0, 'N', 0};
+/* "FM-1" in the name: M-Flasher and other updaters look for it to find the unit */
+static const uint8_t STR2[] = {24, 3, 'P', 0, 'I', 0, 'G', 0, 'E', 0, 'O', 0, 'N', 0, ' ', 0, 'F', 0, 'M', 0, '-', 0, '1', 0};
 #elif defined(FELUCCA_LOADER)
 static const uint8_t STR2[] = {30, 3, 'F', 0, 'e', 0, 'l', 0, 'u', 0, 'c', 0, 'c', 0, 'a', 0, ' ', 0, 'U', 0, 'p', 0,
                                'd', 0, 'a', 0, 't', 0, 'e', 0};
@@ -692,7 +710,7 @@ static void ep0_service(void)
         return;
     case 0x010B:                                        /* SET_INTERFACE: alt 0 (alt 1 for the audio stream) */
 #if FELUCCA_USB_SAMPLE
-        if(s[4]==AUD_IF+3u && wvalue<=1u && usb.config){
+        if(s[4]==USB_SAMPLE_AS_IF && wvalue<=1u && usb.config){
             sie_wr(S_INDEX,4);sie_wr(S_RXCSR1,0x90);sie_wr(S_RXCSR2,0x40);
             usb_sample_reset(wvalue);goto ack;
         }
@@ -709,7 +727,7 @@ static void ep0_service(void)
         goto stall;
     case 0x810A:
 #if FELUCCA_USB_SAMPLE
-        if(s[4]==AUD_IF+3u){e0_send((const uint8_t *)&usb_sample.alt,1,wlength);return;}
+        if(s[4]==USB_SAMPLE_AS_IF){e0_send((const uint8_t *)&usb_sample.alt,1,wlength);return;}
 #endif
 #if FELUCCA_UAC
         if (s[4] == UAC_AS_IF) {
