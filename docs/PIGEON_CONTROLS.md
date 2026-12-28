@@ -58,7 +58,7 @@ The full workflow and format details are in [KO_MODE.md](KO_MODE.md).
 
 ## Pads and chops (1.0)
 
-- **Looping pad:** on the drum pad page turn **K3** left past FULL to LOOP. The pad repeats while its key or its step is held.
+- **Looping pad:** on the drum track press ENV, then turn **K3** left past FULL to LOOP. The pad repeats while its key or its step is held.
 - **The first pad keeps its voice.** When a fifth drum sounds, the first pad is the last to be cut: put your kick there.
 - **Chop by tapping:** song **EDIT → LFO**, play a chop, and tap **EDIT** where you want each cut. The sound goes on into the new chop. Chop undo takes a cut back.
 

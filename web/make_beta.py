@@ -19,13 +19,6 @@ from make_site import HERE, product_of, strip_module
 ROOT = HERE.parent
 FIRMWARE = ("firmware", "tools", "assets", "build.sh", "build-sampler.sh")      # what a package is built from
 
-NOTICE = """<section class="stage" style="border-color:#e0b45c"><h2>This is a test build</h2>
-<p><strong>PIGEON {version} has not been tested on a real FM1.</strong> It is for testers who can live with problems, and it is not a public release. For normal use, install <a href="../webapp/installer/" target="_top">the public release</a>.</p>
-<p>Before installing, save a complete recovery archive with the sample tool. To go back, install the public release over this one, then restore that archive.</p>
-<p>The sample tool on this site is still the 0.5 version. Use it for backups and for loading samples. Do not edit a bank made with this test build there: it removes chop panning and refuses looping pads.</p>
-<p>The newer 0xB36014 flash chip has never been tried with this build. The page shows your chip after you press Connect.</p></section>"""
-
-
 def swap(text, old, new, count=1):
     if text.count(old) != count:
         raise SystemExit(f"pigeon-installer.html: expected {count} of {old[:70]!r}, found {text.count(old)}; update make_beta.py")
@@ -48,26 +41,16 @@ def main(pkg, site, revision):
                        "releaseStatus": f"PIGEON {version}. Test build: software checks passed, not tested on hardware."})
     lib = "\n".join(strip_module((HERE / name).read_text(encoding="utf-8")) for name in ("fm1pkg.js", "fm1ota.js", "fm1backup.js"))
 
-    html = (HERE / "pigeon-installer.html").read_text(encoding="utf-8")
-    html = swap(html, "<title>PIGEON · USB MIDI firmware installer</title>",
-                f'<meta name="robots" content="noindex, nofollow, noarchive"><title>PIGEON {version} · beta test installer</title>')
-    html = swap(html, "PIGEON / USB SETUP</p><h1>PIGEON</h1>", "PIGEON / BETA TEST</p><h1>PIGEON 1.0 beta 1</h1>" if version == "1.0.0-beta.1"
-                else f"PIGEON / BETA TEST</p><h1>PIGEON {version}</h1>")
-    html = swap(html, '<section class="stage"><h2><span class="stage-number">01</span>',
-                NOTICE.format(version=version) + '\n<section class="stage"><h2><span class="stage-number">01</span>')
-    html = swap(html, ">Download this package</a>", f'>Download this package</a> · <a href="firmware/pigeon-source-{version}.tar.gz" download>Source</a>')
-    html = swap(html, "This release includes a recovery boot stub", "This build includes a recovery boot stub")
-    # Test installs stay out of the public counter.
-    html = swap(html, "import { recordInstall } from '../pigeon/install-count.js';\n", "")
-    html = swap(html, "void recordInstall(meta.sha256,'installer');", "")
-    html = swap(html, "Successful installs send an anonymous completion event to PIGEON’s counter. No sample data or device identity is sent. Offline reports wait until you reconnect.",
-                "Test installs are not counted, and nothing is sent.")
-    # One folder deep, not two; the guide and the licences are the test build's own.
-    html = swap(html, "../../guide/PIGEON_CONTROLS.md", "PIGEON_CONTROLS.md")
-    html = swap(html, "../../firmware/LICENSING.md", "firmware/LICENSING.md")
-    html = html.replace("../pigeon/", "../webapp/pigeon/").replace("../../", "../")
-    html = swap(html, "/*LIB*/", lib)
-    html = swap(html, "/*META*/", meta)
+    # The page is the beta's own; the script is the public installer's, so there is one update procedure.
+    script = re.search(r'<script type="module">\nimport .*?</script>', (HERE / "pigeon-installer.html").read_text(encoding="utf-8"), re.S)
+    if not script:
+        raise SystemExit("pigeon-installer.html: its script was not found; update make_beta.py")
+    script = swap(script[0], "import { recordInstall } from '../pigeon/install-count.js';\n", "")      # test installs are not counted
+    script = swap(script, "void recordInstall(meta.sha256,'installer');", "")
+    script = swap(swap(script, "/*LIB*/", lib), "/*META*/", meta)
+    html = (HERE / "pigeon-beta.html").read_text(encoding="utf-8")
+    html = html.replace("{{TITLE}}", re.sub(r"^(\d+\.\d+)\.0-beta\.(\d+)$", r"\1 beta \2", version)).replace("{{VERSION}}", version)
+    html = swap(html, "{{SCRIPT}}", script)
 
     out = site / "beta"
     shutil.rmtree(out, ignore_errors=True)
