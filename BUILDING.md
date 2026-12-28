@@ -74,6 +74,20 @@ backups and offline use.
 It uses the separate website checkout in `web/site/`. Building a local site does
 not deploy it. Match the label to the actual embedded firmware version.
 
+### Beta test installer
+
+`web/make_beta.py` adds an unlisted installer for testers to a checkout of the
+website, beside the public release and without changing it:
+
+```sh
+.venv/bin/python web/make_beta.py build/pigeon.fwsc WEBSITE/dist/client develop/pigeon-v1.0
+```
+
+It writes `beta/` with the page, the package, its licences and the source of the
+given commit, which must have the firmware the package was built from. The label
+comes from `project_identity.h`. The page is not linked and asks search engines
+to stay away, but anybody with the address can open it once the website is deployed.
+
 ## Checks and UI renders
 
 Use focused checks for the affected behavior during development. For the full

@@ -11,7 +11,7 @@ This branch contains **0.5.0-beta.1 — THE FINAL BETA**. Software checks pass;
 the maintainer reports the hardware checklist complete. Start with the [0.5 tutorial](docs/PIGEON_V05_GUIDE.md),
 [quick controls](docs/PIGEON_CONTROLS.md) and [hardware checklist](docs/PIGEON_V05_HARDWARE_TEST.md).
 
-Development toward 1.0 adds USB input monitoring, recent-note capture, live mute/scene launches and performance-to-arrangement recording. SELECT now steps the HOME controls and effects pages, with per-chop pan, a two-way filter, note stretching, looping pads, chopping by tapping and PANIC ([controls](docs/PIGEON_CONTROLS.md)). See [1.0 controls, limits and hardware checks](docs/PIGEON_V10_DEVELOPMENT.md). These additions require new hardware validation. The development app and updater also add support for the newer `0xB36014` flash alongside `0x856014`, busy-safe flash writes and read-only diagnostics. [Both-chip physical acceptance remains pending](docs/PIGEON_V10_HARDWARE_TEST.md).
+Development toward 1.0 adds USB input monitoring, recent-note capture, live mute/scene launches and performance-to-arrangement recording. SELECT now steps the HOME controls and effects pages, with per-chop pan, a two-way filter, note stretching, looping pads, chopping by tapping and PANIC ([controls](docs/PIGEON_CONTROLS.md)). See [1.0 controls, limits and hardware checks](docs/PIGEON_V10_DEVELOPMENT.md). The test build is labelled **1.0.0-beta.1**; it is not a public release. These additions require new hardware validation. The development app and updater also add support for the newer `0xB36014` flash alongside `0x856014`, busy-safe flash writes and read-only diagnostics. [Both-chip physical acceptance remains pending](docs/PIGEON_V10_HARDWARE_TEST.md).
 
 ## What it does
 
