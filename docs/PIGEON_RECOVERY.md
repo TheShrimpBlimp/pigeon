@@ -71,6 +71,20 @@ The stub is pinned in firmware/stub/stub.lock. Intended stub changes require a
 version bump and FM1_STUB_LOCK=update when building, with the renewed first-sector
 window documented in release notes. No hardware is flashed by the build or tests.
 
+## Installing from m-bootloader's MIDI mode
+
+The web installer works with [m-bootloader](https://github.com/jvitkauskas/m-bootloader)'s
+MIDI mode, which answers as `ota-FM-1_900` on a port called "FM-1 Update". That mode writes
+every sector of the package, including the blank ones, so it **erases the sample bank between
+0x5F000-0x76000 and 0x78000-0x92000** (196 KiB). PIGEON's own update loader leaves those
+sectors alone. To keep samples, update from running PIGEON. If PIGEON no longer starts,
+install from MIDI mode and restore your last recovery archive. The installer warns first.
+This is checked against a model of the documented protocol, not on an instrument.
+
+## Returning to the official firmware
+
+See [Going back to V15](RETURN_TO_V15.md).
+
 ## 1.0 development: flash compatibility and diagnostics
 
 The development app and update loader recognize both known 1 MiB flash parts:

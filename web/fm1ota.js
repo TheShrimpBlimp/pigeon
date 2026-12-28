@@ -13,6 +13,9 @@ const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
 const MAXDATA = 512;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const IS_OTA = (id) => /^ota-/i.test(id.model);
+// m-bootloader's MIDI mode and RAM stage. They write every sector of the package's flash image, blank ones included;
+// PIGEON's own loader leaves the sample extents in that range alone.
+export const erasesSamples = (dev) => IS_OTA(dev.id) && /FM-1 Update/i.test(dev.name || "");
 
 // errors carry a code the pages translate: notfound, model, stopped, noloader, lost, noreturn,
 // mismatch (detail: the identity the device reports), badreq

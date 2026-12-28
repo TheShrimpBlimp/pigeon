@@ -27,6 +27,7 @@ for name in fm1_flash_safety_test fm1_power_safety_test pigeon_chip_persistence_
 done
 "$PYTHON" tests/install_handshake_test.py
 node tests/install_handshake_test.mjs
+node tests/install_mbootloader_test.mjs build/pigeon.fwsc
 "$PYTHON" tests/install_site_status_test.py
 
 # Sanitizer coverage for the new portable flash/startup and persistence models.
