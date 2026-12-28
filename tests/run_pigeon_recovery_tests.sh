@@ -7,6 +7,7 @@ mkdir -p "$PIGEON_TEST_OUT"
 PYTHON=${PYTHON:-python3}
 CC=${CC:-cc}
 "$PYTHON" tests/pigeon_recovery_packages.py
+"$PYTHON" tests/pigeon_boot_crc_test.py
 for name in pigeon_stub_test pigeon_recovery_test ldr_test ota_test pigeon_ota_layout_test pigeon_ldr_capacity_test; do
     "$CC" -O2 -w "tests/$name.c" -o "$PIGEON_TEST_OUT/$name"
 done

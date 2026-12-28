@@ -151,3 +151,10 @@ Reference revision: `aa5875af20e3046ee161f988c5d91d3ae66d0c74`.
 Their copyright notices are retained. PIGEON uses its own KOPOOL2 flash layout;
 see [recovery details](docs/PIGEON_RECOVERY.md). The linked Felucca and ChoralRoot
 credits in the tools follow ChoralRoot's explicit foundation attribution.
+
+## USB sampling, boot checksum and MIDI port fixes
+
+[tinmadetongs](https://github.com/tinmadetongs/pigeon) contributed the USB endpoint 4
+receive limit and landing buffer, its register-level test, the boot file checksum that
+leaves out the writable sample pool, and installing through the selected MIDI ports
+(revision `2b115c4`, GPL-3.0-only).

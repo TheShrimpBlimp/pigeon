@@ -902,6 +902,7 @@ $("firmware-install").onclick = () =>
       )
     )
       return;
+    const selected = { input: $("input").value, output: $("output").value };
     await protect();
     connection?.close();
     device = null;
@@ -912,6 +913,7 @@ $("firmware-install").onclick = () =>
         firmwarePackage.product,
         (stage, value) =>
           status(`Firmware update: ${stage}${value ? " • " + value : ""}`),
+        selected,
       );
       void recordInstall(firmwarePackage.release,"sample-tool");
       ports();
