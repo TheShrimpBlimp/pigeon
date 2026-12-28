@@ -22,6 +22,11 @@ or service workers correctly. No Python or download is needed on the hosted webs
 
 ## Workflow
 
+The tool has one page per task: **Songs, Chops, Drums, Patterns, Library, FM1** and
+**Help**. **Connect FM1, Save bank** and **Send to FM1** stay at the bottom of the
+window on every page, with the messages and the progress. **Open bank or session**,
+Undo, Redo and the space left are at the top.
+
 1. Open a `.kob` bank or `.pigeon` session, or use **Add audio files** under Song 1.
    Each slot accepts several files; adding more appends them to that same song.
 2. Drag to select audio. Backspace/Delete removes the selection; **Keep selection**
@@ -38,8 +43,8 @@ or service workers correctly. No Python or download is needed on the hosted webs
    bank or loaded session in the hosted emulator; switch it on to load the content.
    The 0.5 candidate has **500 KiB usable shared storage** between both songs and kit.
    Previous expanded layouts have 496 KiB; older connected firmware is limited to its reported capacity before any transfer. Unlimited browser banks may not fit hardware.
-6. **Connect / back up** opens FM1 ports and backup tools. Connect matching ports,
-   back up the device separately, then **Send bank to FM1** and review the change.
+6. Press **Connect FM1**, then **Send to FM1** and review the change. The review warns
+   about song edits you have not applied. Ports and full backups are on the FM1 page.
    Sending samples does not automatically make a full-session backup. It verifies
    bank audio and metadata by reading back. Keep USB connected until finished.
 7. **Back up full session** includes projects, settings, both songs, drums and chop
@@ -57,7 +62,7 @@ song audio resets its chop settings through the firmware's existing CRC check;
 replacing kit audio resets per-pad settings. Untouched encoded components and
 metadata are preserved byte for byte. Chop edits preserve encoded audio.
 
-Use **Chop editor** to load either waveform, drag boundaries, adjust pitch and
+Use the **Chops** page to see either waveform, drag boundaries, adjust pitch and
 attack/release and choke groups, choose hold/one-shot/latch and looping, or detect transients with
 adjustable sensitivity. Duplicate, split, merge, and copy settings work locally.
 Rename changes the eight-character device name; full imported filenames remain
@@ -128,6 +133,8 @@ python3 tests/pigeon_gui_codec_test.py --node node
 npm install --prefix build/gui-deps/testing playwright
 PLAYWRIGHT_BROWSERS_PATH=build/gui-deps/browsers node build/gui-deps/testing/node_modules/playwright/cli.js install chromium
 PLAYWRIGHT_BROWSERS_PATH=build/gui-deps/browsers node web/pigeon/test-browser.mjs
+# Pages and the connect, save and send bar; PIGEON_CHROMIUM names another Chrome for any of these
+PIGEON_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" node web/pigeon/test-layout-browser.mjs
 ```
 
 The core test covers all six bitrates, independent replacement, kit preservation,

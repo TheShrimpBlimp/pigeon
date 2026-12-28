@@ -43,7 +43,7 @@ export function importCollection(value){
  if(value?.format!=='pigeon-chops'||value.version!==1||value.rate!==RATE||typeof value.name!=='string'||!value.name.trim()||value.name.length>128||!Array.isArray(value.chops)||typeof value.audio!=='string'||value.audio.length>MAX*4*1.34)throw Error('Invalid chop collection.');
  const raw=atob(value.audio);if(!raw.length||raw.length%4||raw.length>MAX*4)throw Error('Invalid collection audio.');
  const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),v=new DataView(bytes.buffer),pcm=Float32Array.from({length:bytes.length/4},(_,i)=>v.getFloat32(i*4,true));
- for(const c of value.chops)if(!Number.isInteger(c.pitch)||c.pitch< -24||c.pitch>24||!Number.isInteger(c.flags)||c.flags<0||c.flags>65535||!Number.isInteger(c.play??0)||(c.play??0)<0||(c.play??0)>65535||![0,1].includes(c.reverse??0)||!Number.isInteger(c.cents??0)||Math.abs(c.cents??0)>100||!Number.isInteger(c.gain??0)||(c.gain??0)<0||(c.gain??0)>4095||!Number.isInteger(c.xfade??0)||(c.xfade??0)<0||(c.xfade??0)>8)throw Error('Invalid collection playback settings.');
+ for(const c of value.chops)if(!Number.isInteger(c.pitch)||c.pitch< -24||c.pitch>24||!Number.isInteger(c.flags)||c.flags<0||c.flags>65535||!Number.isInteger(c.play??0)||(c.play??0)<0||(c.play??0)>65535||![0,1].includes(c.reverse??0)||!Number.isInteger(c.cents??0)||Math.abs(c.cents??0)>100||!Number.isInteger(c.gain??0)||(c.gain??0)<0||(c.gain??0)>4095||!Number.isInteger(c.xfade??0)||(c.xfade??0)<0||(c.xfade??0)>8||!Number.isInteger(c.pan??0)||(c.pan??0)<-64||(c.pan??0)>63)throw Error('Invalid collection playback settings.');
  return {id:crypto.randomUUID(),name:value.name,...compactChops(pcm,value.chops)};
 }
 export function mountChopLibrary(api){

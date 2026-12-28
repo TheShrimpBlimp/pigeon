@@ -13,6 +13,7 @@ sh "$READER_REPO/tests/run_tests.sh"
 ${CC:-cc} -O1 -w -Ibuild/gen -Ifirmware/src tests/pigeon_reader_host.c -lm -o build/pigeon-reader-host
 rm -f build/sr/said.tsv
 PIGEON_SAID_LOG="$PWD/build/sr/said.tsv" build/pigeon-reader-host tests/scenarios/reader-main.sr
+PIGEON_SAID_LOG="$PWD/build/sr/said.tsv" build/pigeon-reader-host tests/scenarios/reader-live.sr
 PIGEON_SAID_LOG="$PWD/build/sr/said.tsv" build/pigeon-reader-host tests/scenarios/reader-v04.sr
 PIGEON_SAID_LOG="$PWD/build/sr/said.tsv" build/pigeon-reader-host tests/scenarios/reader-concise.sr
 PIGEON_SAID_LOG="$PWD/build/sr/said.tsv" build/pigeon-reader-host tests/scenarios/reader-upstream.sr

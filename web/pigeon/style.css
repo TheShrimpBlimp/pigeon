@@ -355,9 +355,6 @@ footer span {
 
 body, body *, button, input, select, textarea { font-family: "Little Character", monospace; font-synthesis: none; }
 
-.transfer-panel { border: 1px solid var(--line); padding: 16px; margin: 12px 0; }
-.transfer-panel progress { width: 100%; }
-#transfer-status.error { color: #ffb39b; }
 #send-review[hidden] { display: none; }
 
 .support-row{max-width:1160px;margin:0 auto;padding:12px 0;text-align:right}.coffee-link{display:inline-flex;align-items:center;padding:8px 13px;border:1px solid #526546;background:#1a2116;color:#b9ef77!important;text-decoration:none;font-size:13px;line-height:1.4;letter-spacing:.025em}.coffee-link:hover{border-color:#b9ef77;background:#283321}.coffee-link:focus-visible{outline:2px solid #b9ef77;outline-offset:3px}
@@ -389,3 +386,21 @@ footer .support-row{text-align:left;margin:0 0 20px;padding:0}.song .wave-help{f
 @media(max-width:600px){.timeline-actions{grid-template-columns:1fr}.timeline-actions>.control-group:first-child{grid-column:auto}}
 
 .session-preview{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line,#39452f);padding:1rem;font:inherit;font-size:.85rem;line-height:1.6}.session-preview:empty{display:none}
+/* One page per task, with the file line on top and connect, save and send always at the bottom of the window. */
+.workspace-page :is(button,input,select,summary,canvas,a){scroll-margin:70px 0 150px}
+main{padding-top:12px}
+.workspace-top{display:grid;grid-template-columns:auto auto minmax(220px,1fr);gap:16px 32px;align-items:end;padding:8px 0 16px}
+.workspace-top h1{font-size:28px;line-height:1.2;margin:0}.workspace-top .eyebrow{margin:0 0 4px}
+.workspace-top .storage{margin:0;padding:0;border:0}.workspace-top .storage>div{flex-direction:row;font-size:12px}
+.workspace-tabs{position:sticky;top:0;z-index:20;display:flex;gap:4px;overflow-x:auto;background:#131710;border-bottom:1px solid var(--line);scrollbar-width:none}
+.workspace-tabs button{flex:0 0 auto;background:none;color:var(--muted);border:0;border-bottom:2px solid transparent;border-radius:0;padding:14px 16px;font-size:14px}
+.workspace-tabs button:hover{color:#ecefdf}.workspace-tabs button[aria-selected=true]{color:var(--green);border-bottom-color:var(--green)}
+.workspace-tabs button:focus-visible{outline-offset:-4px}
+.workspace-page{min-height:45vh;padding:16px 0 8px}.workspace-page>*:first-child{margin-top:0}
+#device-tools .device{grid-template-columns:repeat(2,minmax(0,1fr));margin:16px 0}
+.action-bar{position:sticky;bottom:0;z-index:21;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 20px;align-items:center;margin-top:16px;padding:12px 16px;background:#1a2116;border:1px solid var(--line);border-top-color:var(--green)}
+.action-bar .status-box{margin:0;padding:0;border:0;background:none}.action-bar .status-box progress{display:block;height:4px;margin:6px 0 0}.action-bar #send-help{margin:6px 0 0;font-size:11px}
+.action-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.action-bar #send-review{grid-column:1/-1;max-height:50vh;overflow:auto;padding:2px 2px 12px;border-bottom:1px solid var(--line)}.action-bar #send-review p{margin:0 0 10px}
+.warning{color:#ffd5bc}.warning:empty{display:none}
+@media(max-width:800px){.workspace-top{grid-template-columns:1fr;gap:12px}.workspace-tabs button{padding:12px}.action-bar{grid-template-columns:1fr;padding:10px}.action-bar #send-help{display:none}.action-buttons button{flex:1 1 auto;padding:10px 6px}}

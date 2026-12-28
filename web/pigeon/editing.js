@@ -48,7 +48,7 @@ export function songChops(image, slot) {
         )
           throw Error("Invalid stored chop");
         const packed=v.getUint32(p+8,true),modern=v.getUint32(off,true)===0x324f4b46;
-        Object.assign(c,{cents:modern?(packed<<24)>>24:0,gain:modern?(packed>>>8)&4095:0,xfade:modern?(packed>>>20)&15:0,empty:modern?(packed>>>24)&1:0,play:0,reverse:0});
+        Object.assign(c,{cents:modern?(packed<<24)>>24:0,gain:modern?(packed>>>8)&4095:0,xfade:modern?(packed>>>20)&15:0,empty:modern?(packed>>>24)&1:0,pan:modern?packed>>25:0,play:0,reverse:0});
         if(playValid(meta,v) && v.getUint32(PLAY_OFF+4+(slot-1)*4,true)===crc(s.song)){
           c.play=v.getUint16(PLAY_OFF+12+(slot-1)*128+i*2,true);
           c.reverse=(v.getUint32(PLAY_OFF+268+(slot-1)*8,true)>>>i)&1;
@@ -115,9 +115,9 @@ export function saveChops(image, slot, chops) {
     const p = off + 16 + i * 16;
     v.setUint32(p, c.a, true);
     v.setUint32(p + 4, c.b, true);
-    const cents=c.cents??0,gain=c.gain??0,xfade=c.xfade??0,play=c.play??0,reverse=c.reverse??0;
-    for(const [x,lo,hi] of [[cents,-100,100],[gain,0,4095],[xfade,0,8],[play,0,65535],[reverse,0,1]])if(!Number.isInteger(x)||x<lo||x>hi)throw Error("Invalid v0.5 chop settings");
-    v.setUint32(p+8,((cents&255)|(gain<<8)|(xfade<<20)|((c.empty?1:0)<<24))>>>0,true);
+    const cents=c.cents??0,gain=c.gain??0,xfade=c.xfade??0,play=c.play??0,reverse=c.reverse??0,pan=c.pan??0;
+    for(const [x,lo,hi] of [[cents,-100,100],[gain,0,4095],[xfade,0,8],[play,0,65535],[reverse,0,1],[pan,-64,63]])if(!Number.isInteger(x)||x<lo||x>hi)throw Error("Invalid v0.5 chop settings");
+    v.setUint32(p+8,((cents&255)|(gain<<8)|(xfade<<20)|((c.empty?1:0)<<24)|(pan<<25))>>>0,true);
     v.setInt16(p + 12, c.pitch, true);
     v.setUint16(p + 14, c.flags, true);
   });
@@ -174,8 +174,8 @@ export function savePadSettings(image, settings) {
     if (
       !Number.isInteger(c.pitch) ||
       Math.abs(c.pitch) > 24 ||
-      ![c.level, c.decay].every(
-        (n) => Number.isInteger(n) && n >= 0 && n <= 127,
+      ![[c.level, 127], [c.decay, 128]].every(   /* decay 128: the pad loops while held */
+        ([n, most]) => Number.isInteger(n) && n >= 0 && n <= most,
       ) ||
       !Number.isInteger(c.choke) ||
       c.choke < 0 ||

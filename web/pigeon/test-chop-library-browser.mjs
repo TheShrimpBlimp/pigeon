@@ -9,6 +9,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.PI
 const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
 async function bankInfo(){return page.evaluate(async()=>{const db=await new Promise(r=>{const q=indexedDB.open('pigeon-library',1);q.onsuccess=()=>r(q.result);});const bank=await new Promise(r=>{const q=db.transaction('files').objectStore('files').get('bank');q.onsuccess=()=>r(q.result);});db.close();const {crc,component,inspect}=await import('/pigeon/bank.js'),{songChops}=await import('/pigeon/editing.js');return {crc:crc(bank),first:crc(component(bank,1).song),second:component(bank,2)?crc(component(bank,2).song):null,pads:inspect(bank).pads,chops2:component(bank,2)?songChops(bank,2):[]};});}
 try{
+ await page.addInitScript(()=>addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='[role=tabpanel][hidden]{display:block!important}.action-bar,.workspace-tabs{position:static!important}';document.head.append(s);}));   // every page shown: test-layout-browser.mjs covers the pages
  await page.goto(`http://127.0.0.1:${server.address().port}/pigeon/`);
  await page.waitForFunction(()=>!document.querySelector('#open').disabled);
  await page.locator('#open').setInputFiles(fileURLToPath(new URL('../../build/ko-fixtures/minute-mp3.kob',import.meta.url)));

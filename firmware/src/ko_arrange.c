@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Main-loop pattern editing; project slots A-D retain the existing FUNA ABI. */
+#if FELUCCA_SAMPLER_ONLY
+static void ko_scene_request(uint32_t row);
+static uint32_t ko_phrase_fingerprint(void);
+#include "ko_capture_ui.c"
+#endif
 static chain_pattern_t ko_clipboard __attribute__((section(".pool")));
 static uint8_t ko_clip_valid,ko_paste_target=255;
 static uint32_t ko_paste_fingerprint,ko_paste_clip;
@@ -64,6 +69,9 @@ static void ko_pattern_apply(const chain_pattern_t *p)
 }
 static void ko_pattern_poll(void)
 {
+#if FELUCCA_SAMPLER_ONLY
+    if(ko.view!=35){ko_capture.confirm=ko_capture.paused=0;}
+#endif
     if(ko.view!=8)ko_paste_target=ko_discard_target=255;
     uint32_t slot=ko_pattern_commit;
     if(slot<4 && !transport_busy()) {
@@ -78,6 +86,9 @@ static int ko_pattern_select(uint32_t slot)
         if(!song.playing || !ko_launch_ready || (chain.running && !ko_launch_mode)) {ui_message("STOP / PLAY PATTERNS");return 0;}
         if(!(ko_pattern_mask&(1u<<slot))) {ui_message("EMPTY PATTERN");return 0;}
         if(ko_launch_pending==slot){ko_launch_pending=255;ui.force=1;ui_message("LAUNCH CANCELLED");return 1;}
+#if FELUCCA_SAMPLER_ONLY
+        ko_scene_pending=255;
+#endif
         ko_pattern_sel=(uint8_t)slot;RING_PUBLISH();ko_launch_pending=(uint8_t)slot;
         ui.force=1;ui_message(chain_config.rsv[0]==1?"QUEUED: PATTERN END":"QUEUED: NEXT BAR");return 1;
     }
@@ -150,7 +161,7 @@ static void ko_arrange_turn(uint32_t k,int32_t steps)
     if(!steps) return;
     if(ko.view==18) {
         if(transport_busy()) {ui_message("STOP TO ARRANGE");return;}
-        if(!k) chain_config.rsv[0]=(uint8_t)(steps>0);
+        if(!k) chain_config.rsv[0]=(uint8_t)clamp(chain_config.rsv[0]+steps,0,3);
         else if(k==1 && chain_config.count) {
             uint32_t next=(uint32_t)clamp((int32_t)ko_section+steps,0,chain_config.count-1);
             chain_row_t row=chain_config.row[ko_section];
@@ -188,7 +199,7 @@ static void ko_pattern_keys(uint32_t notes)
     for(uint32_t key=0;key<27;key++) if((notes>>key)&1u) {
         int32_t pad=ko_pad(key);if(pad<0)continue;
 #if FELUCCA_SAMPLER_ONLY
-        if(ko.view==9 && chain.running && !ko_launch_mode){if((uint32_t)pad<chain.config.count){ko_scene_pending=ko_scene_pending==pad?255:(uint8_t)pad;ui.force=1;}continue;}
+        if(ko.view==36 || (ko.view==9 && song.playing)){ko_scene_request((uint32_t)pad);continue;}
 #endif
         if(pad>3)continue;
         if(ko.view==9)ko_section_add((uint32_t)pad);else ko_pattern_request((uint32_t)pad);
@@ -211,3 +222,7 @@ static int ko_pattern_start(int arrangement)
     chain.config.rsv[1]=0;chain.config.count=1;chain.config.row[0]=chain_row_of(ko_pattern_sel,1);
     ko_launch_mode=1;RING_PUBLISH();chain.armed=1;transport_req=1;ui.force=1;return 1;
 }
+
+#if FELUCCA_SAMPLER_ONLY
+#include "ko_live_ui.c"
+#endif

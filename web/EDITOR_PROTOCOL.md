@@ -1141,3 +1141,45 @@ little-endian 7-bit bytes, 0..1023). Total framed length is 22 bytes. Snapshots
 are sent when controls change, at most once per 15 ms. Encoder deltas are limited
 to -63..63 per snapshot. Disconnecting the browser releases its virtual held
 controls; the hardware lease expires even if the tab crashes.
+
+## PIGEON hardware diagnostics (development, command 111)
+
+This is a read-only command. Identify PIGEON with INFO before sending it; other
+forks may assign this number differently. Hardware INFO advertises tag bytes
+`48 01 6F` (hex): hardware-report version 1, command 111 decimal. No request
+arguments are accepted:
+
+`F0 7D 46 4C 6F F7`
+
+The response starts `F0 7D 46 4C 6F 01`, then fifteen unsigned 32-bit words, then
+`F7`. Each word uses five 7-bit chunks, least significant first; the last chunk
+is at most 15. Version 1 is 82 bytes including framing. Host/browser builds
+answer version 0 (unsupported). The words, in order, are:
+
+1. Flash JEDEC ID (`0x856014` or `0xB36014` for the known parts).
+2. Power startup: 0 unknown, 1 ready, 2 failed, 3 skipped after a failed start.
+3. Startup clock-source register.
+4. Startup PLL multiplier register.
+5. Startup clock-divider register.
+6. Supply registers before setup: ANA_CON5 in bits 0..7, CON6 in 8..15, CON9 in 16..23.
+7. The same registers after setup (`FFFFFFFF` if a snapshot read timed out).
+8. P33 reset flags.
+9. Reset-source register.
+10. P33 timeout count.
+11. Late completed sector erases.
+12. Late completed page programs.
+13. Last recorded crash PC (0 when absent).
+14. Last recorded crash debug flags (0 when absent).
+15. CPU1 control register.
+
+Queries read startup snapshots/counters and do not write power/clock registers
+or flash. Do not infer an unknown clock from a multiplier alone. The CLI exposes
+this as `--info --diagnostics`.
+
+The OTA identity keeps its 27-byte body. Bytes 24..26 are the flash ID, most
+significant byte first; identity text ends at its first NUL. Plain OTA handshake
+queries receive at most three version digits; body `01` requests the full version.
+Hosts must retain fallback for older responders. Loader command `32` (hex) carries
+four bytes: completed and total sectors, unsigned 16-bit little-endian each.
+It reports written/verified progress; installation is complete only after the
+loader confirms and the restarted application identity is verified.

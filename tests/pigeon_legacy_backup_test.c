@@ -38,6 +38,14 @@ int main(void)
     patches.nslot=3;
     bad+=check("invalid legacy layouts are rejected before writing",
         put_all(9,&patches,sizeof patches,st_crc32(&patches,sizeof patches))==2);
+    project_t source,loaded,captured;project_store_t wire;
+    project_capture(&source);source.t[3].engine=ENGI_DIGITAL;
+    for(uint32_t t=0;t<NTRK;t++)for(uint32_t b=0;b<FM6_PACKED;b++)source.fm6[t][b]=(uint8_t)((b*37u+t*11u)&127u);
+    source.sum=proj_sum(&source);
+    bad+=check("legacy DIGITAL engine remains opaque without synth conversion",
+        proj_pack(&wire,&source) && proj_import(&loaded,&wire,sizeof wire) && loaded.t[3].engine==ENGI_DIGITAL);
+    bad+=check("packed legacy patches survive project restore and capture byte-for-byte",
+        !project_restore_runtime(&loaded) && (project_capture(&captured),!memcmp(source.fm6,captured.fm6,sizeof source.fm6)));
     printf("PIGEON opaque legacy backup: %s\n",bad?"FAILED":"PASSED");
     return !!bad;
 }

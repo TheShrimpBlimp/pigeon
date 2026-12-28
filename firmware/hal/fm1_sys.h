@@ -19,6 +19,7 @@
 #pragma once
 #include <stdint.h>
 #include "fm1_cc.h"
+#include "fm1_cpu1_stop.h"
 
 #define FM1_P33_CON (*(volatile uint32_t *)0x13E08u)
 #define FM1_P33_DAT (*(volatile uint32_t *)0x13E0Cu)
@@ -109,7 +110,8 @@ static void fm1_reset_reason(void)
 
 static void fm1_reboot(void)
 {
-    __asm__ volatile("cli");
+    __asm__ volatile("cli" ::: "memory");
+    fm1_cpu1_stop();
     fm1_p33_or(FM1_P3_PR_PWR, 0x10);
     for (;;)
         ;
@@ -119,7 +121,8 @@ static void fm1_enter_uboot(void)
 {
     static const char k[16] = "usb_update_mode";
     uint32_t i;
-    __asm__ volatile("cli");
+    __asm__ volatile("cli" ::: "memory");
+    fm1_cpu1_stop();
     /* CPU0 write limits (fm1_guard.h) may cover the mailbox: drop them all */
     if (!(*(volatile uint32_t *)0x1EEE240u & 1u))
         *(volatile uint32_t *)0x1EEE240u = 0xE7u;
@@ -133,6 +136,8 @@ static void fm1_enter_uboot(void)
 
 FM1_INLINE void fm1_core_reset(void)
 {
+    __asm__ volatile("cli" ::: "memory");
+    fm1_cpu1_stop();
     FM1_PWR_CON |= 0x10u;
     for (;;)
         ;

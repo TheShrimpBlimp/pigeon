@@ -33,7 +33,7 @@ def main():
         parser.error('version must be a filename-safe label')
     out = ROOT / 'build/releases' / ('pigeon-' + args.version)
     out.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, 'PYTHON': sys.executable, 'FELUCCA_SAMPLER_ONLY': '1', 'FELUCCA_KO_DUAL': '1'}
+    env = {**os.environ, 'PYTHON': sys.executable, 'FELUCCA_SAMPLER_ONLY': '1', 'FELUCCA_KO_DUAL': '1', 'FELUCCA_KO_SCRATCH': '0'}
     env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
 
     def run(command, name):
@@ -65,10 +65,15 @@ def main():
         dest = out / name.replace('pigeon.', 'pigeon-' + args.version + '.')
         shutil.copyfile(ROOT / 'build' / name, dest)
         artifacts[dest.name] = {'bytes': dest.stat().st_size, 'sha256': sha(dest)}
-    for name in ('KO_MODE.md', 'PIGEON_CONTROLS.md', 'PIGEON_PERFORMANCE_AUDIT.md', 'PIGEON_RECOVERY.md', 'PIGEON_V03_RELEASE.md', 'PIGEON_V04_RELEASE.md', 'PIGEON_V04_GUIDE.md', 'PIGEON_V05_GUIDE.md', 'PIGEON_V05_ACCEPTANCE.md', 'PIGEON_V05_HARDWARE_TEST.md', 'PIGEON_V05_TEST_RUN_20261021.md', 'PIGEON_FLASH_LAYOUT.md', 'RELEASE_SIGNING.md', 'PIGEON_NOTE_TIMING.md', 'SCREEN_READER.md'):
+    for name in ('PIGEON_V10_DEVELOPMENT.md', 'PIGEON_V10_HARDWARE_TEST.md', 'KO_MODE.md', 'PIGEON_CONTROLS.md', 'PIGEON_PERFORMANCE_AUDIT.md', 'PIGEON_RECOVERY.md', 'PIGEON_V03_RELEASE.md', 'PIGEON_V04_RELEASE.md', 'PIGEON_V04_GUIDE.md', 'PIGEON_V05_GUIDE.md', 'PIGEON_V05_ACCEPTANCE.md', 'PIGEON_V05_HARDWARE_TEST.md', 'PIGEON_V05_TEST_RUN_20261021.md', 'PIGEON_FLASH_LAYOUT.md', 'RELEASE_SIGNING.md', 'PIGEON_NOTE_TIMING.md', 'SCREEN_READER.md'):
         source = ROOT / 'docs' / name
         if source.exists():
             shutil.copyfile(source, out / name)
+    for name in ('LICENSE', 'LICENSING.md'):
+        shutil.copyfile(ROOT / name, out / name)
+    shutil.copytree(ROOT / 'LICENSES', out / 'LICENSES', dirs_exist_ok=True)
+    for name in ('COPYING', 'COPYRIGHT'):
+        shutil.copyfile(ROOT / 'firmware/vendor/libmad' / name, out / 'LICENSES' / ('libmad-' + name))
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     dirty = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT, text=True).strip())
     source_paths = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard'], cwd=ROOT, text=True).splitlines()
@@ -76,8 +81,10 @@ def main():
     source_hash_path = out / 'source-sha256.json'
     source_hash_path.write_text(json.dumps(source_hashes, indent=2) + '\n')
     values = list(map(int, metrics.groups()))
-    manifest = {'product': 'PIGEON', 'candidate': args.version, 'source_commit': revision,
+    manifest = {'product': 'PIGEON', 'candidate': args.version, 'embedded_version': version.group(1), 'source_commit': revision,
                 'source_has_uncommitted_changes': dirty, 'source_file_hashes_sha256': sha(source_hash_path), 'flashed': False, 'hardware_verified': False,
+                'supported_flash_jedec_ids': ['0x856014', '0xB36014'],
+                'flash_hardware_verified': {'0x856014': False, '0xB36014': False},
                 'identical_rebuild': args.verify_reproducible, 'host_suite_run': args.run_tests,
                 'target_budget_passed': True, 'sample_payload_bytes': SIZE - HEAD,
                 'shared_song_voice_limit': 8, 'dedicated_drum_voice_limit': 4, 'app_bytes': values[0],

@@ -44,6 +44,7 @@ let kitReplaceAll = false,
   editors = null, chopLibrary = null;
 const trimWaves = [null, null], clipLists=[[],[]], draftEditors=[null,null];
 let audioClipboard=[],activeAudioEditor=null;
+const unapplied=[false,false];   // song drafts edited since they were last put in the bank
 const db = new Promise((resolve, reject) => {
   const r = indexedDB.open("pigeon-library", 1);
   r.onupgradeneeded = () => r.result.createObjectStore("files");
@@ -70,24 +71,21 @@ async function load(key) {
 }
 function status(text, error = false) {
   $("status").textContent = text;
-  $("transfer-status").textContent = text;
-  $("transfer-status").classList.toggle("error",error);
   $("status").parentElement.classList.toggle("error", error);
 }
 function progress(label, done, total) {
   status(`${label} • ${Math.round((done / total) * 100)}%`);
   $("job").value = done / total;
-  $("transfer-progress").value = done / total;
 }
 function controls() {
-  document.querySelectorAll("button,input,select").forEach((e) => {
+  document.querySelectorAll("button:not([data-always]),input,select").forEach((e) => {
     e.disabled =
       initializing ||
       busy ||
       (e.hasAttribute("data-bank") && !image) ||
       (e.hasAttribute("data-device") && !device) || (e.hasAttribute("data-session") && !archive);
   });
-  $("send-help").textContent=initializing?"Preparing the tool…":busy?"Operation in progress — keep USB connected.":!image?"Open a .kob bank or import Song 1 before sending.":!device?"Bank ready. Connect the FM1 and select matching MIDI ports before sending.":"Bank and FM1 ready. Press Send bank to review the transfer.";
+  $("send-help").textContent=initializing?"Preparing the tool…":busy?"Operation in progress — keep USB connected.":!image?"Open a .kob bank or import Song 1 before sending.":!device?"Bank ready. Connect the FM1 and select matching MIDI ports before sending.":"Bank and FM1 ready. Press Send to FM1 to review the transfer.";
   $("undo").disabled = initializing || busy || !(activeAudioEditor!==null?draftEditors[activeAudioEditor]?.canUndo():undoStack.length);
   if($("chop-undo"))$("chop-undo").disabled=initializing||busy||!undoStack.length;
   if($("chop-redo"))$("chop-redo").disabled=initializing||busy||!redoStack.length;
@@ -193,6 +191,7 @@ async function readAudio(file) {
     filename: file.name,
     name: file.name.replace(/\.[^.]+$/, ""),
     duration: mono.length / 22050,
+    stereo: b.numberOfChannels > 1,
   };
 }
 function wave(canvas, pcm, starts = []) {
@@ -228,8 +227,10 @@ function wave(canvas, pcm, starts = []) {
 async function play(pcm, rate = 22050, loop = false, wave = null, offset = 0, options = {}) {
   const c = await context();
   playing?.stop();
-  const b = c.createBuffer(1, pcm.length, rate);
+  // A chop's pan turns the far side down, as the firmware does; the near side keeps its level.
+  const pan=options.pan||0,b = c.createBuffer(pan?2:1, pcm.length, rate);
   b.copyToChannel(pcm, 0);
+  if(pan){const far=1-Math.abs(pan)/(pan<0?64:63);b.copyToChannel(pcm.map(n=>n*far),pan<0?1:0);if(pan>0)b.copyToChannel(pcm,1);}
   playing = c.createBufferSource();
   playing.buffer = b;
   playing.connect(c.destination);
@@ -369,7 +370,7 @@ for (let i = 0; i < 2; i++) {
     const seconds = Number($(`end${i}`).value) - Number($(`start${i}`).value),
       br = Number($(`rate${i}`).value);
     $(`estimate${i}`).textContent =
-      `Section: ${Math.max(0, seconds).toFixed(2)} s • about ${((Math.max(0, seconds) * (br * 125 + (22050 / 576) * 4)) / 1024 + 8.5).toFixed(1)} KiB. Final size is checked before changing the bank.`;
+      `${sources[i]?.stereo?"Stereo file, mixed to mono • ":""}Section: ${Math.max(0, seconds).toFixed(2)} s • about ${((Math.max(0, seconds) * (br * 125 + (22050 / 576) * 4)) / 1024 + 8.5).toFixed(1)} KiB. Final size is checked before changing the bank.`;
   };
   for (const k of ["start", "end", "rate"])
     $(`${k}${i}`).addEventListener("input",()=>{
@@ -402,7 +403,7 @@ for (let i = 0; i < 2; i++) {
   function applyDraft(next,record=true,redraw=true){
     const assembled=next.length?assemble(next):null;
     if(record){history.undo.push(cloneClips(clipLists[i]));if(history.undo.length>30)history.undo.shift();history.redo.length=0;}
-    activeAudioEditor=i;freshDraft=!next.length;clipLists[i]=cloneClips(next);sources[i]=assembled;
+    activeAudioEditor=i;freshDraft=!next.length;unapplied[i]=next.length>0;clipLists[i]=cloneClips(next);sources[i]=assembled;
     $(`source-name${i}`).textContent=assembled?.filename||'No draft audio';
     $(`start${i}`).value=0;$(`end${i}`).value=(assembled?.duration||0).toFixed(5);
     trimWaves[i].segments=assembled?.segments||[];estimate();render();if(redraw)drawClips();else controls();
@@ -429,8 +430,8 @@ for (let i = 0; i < 2; i++) {
     const source={...audio,name:inspect(image).songs[i].name,filename:inspect(image).songs[i].name,duration:audio.pcm.length/22050};
     return {...source,start:0,end:source.duration,gainDb:0,fadeMs:0};
   }
-  $(`draft-stored${i}`).onclick=()=>run(async()=>{applyDraft([await storedClip()]);status('Stored song opened as a local audio draft.');});
-  draftEditors[i]={controls:draftControls,command,canUndo:()=>history.undo.length,canRedo:()=>history.redo.length,reset:()=>{freshDraft=false;history.undo.length=history.redo.length=0;trimWaves[i].segments=[];}};
+  $(`draft-stored${i}`).onclick=()=>run(async()=>{applyDraft([await storedClip()]);unapplied[i]=false;status('Stored song opened as a local audio draft.');});
+  draftEditors[i]={controls:draftControls,command,canUndo:()=>history.undo.length,canRedo:()=>history.redo.length,reset:()=>{freshDraft=false;unapplied[i]=false;history.undo.length=history.redo.length=0;trimWaves[i].segments=[];}};
   async function chooseFiles(files){
     if(!files.length)return;const selected=[];
     for(const file of files){const source=await readAudio(file);selected.push({...source,start:0,end:source.duration,gainDb:0,fadeMs:3});}
@@ -484,6 +485,7 @@ for (let i = 0; i < 2; i++) {
       let next=image ? repack(image, encoded, i + 1) : encoded;
       if(mergedLayout)next=saveChops(next,i+1,mergedLayout);
       await updateBank(next);
+      unapplied[i]=false;
       if (pendingPads.some(Boolean)) await applyPendingKit();
       await remember(
         "song:" + crc(component(image, i + 1).song),
@@ -711,9 +713,9 @@ $("upload").onclick = () => {
   if(busy || initializing || !image || !device){controls();return;}
   const info=inspect(image);
   $("send-summary").textContent=`Sample-bank transfer: patterns and device settings are kept. Replace both FM1 songs and the kit with ${info.songs.map(s=>s.name).join(" + ")} and ${info.pads} drum pads (${(info.payloadUsed/1024).toFixed(1)} KiB)?`;
+  $("send-unapplied").textContent=unapplied.map((on,i)=>on?`Song ${i+1} has edits you have not applied. They will not be sent: press Apply to local Song ${i+1} first.`:"").filter(Boolean).join(" ");
   $("send-review").hidden=false;
-  $("send-review").scrollIntoView({block:"nearest"});
-  $("send-confirm").focus();
+  $("send-confirm").focus({preventScroll:true});   // the review opens in the bar, which is always on screen
 };
 $("send-cancel").onclick=()=>{$("send-review").hidden=true;status("Bank transfer cancelled. Nothing was written.");};
 $("send-confirm").onclick=()=>run(async()=>{
@@ -902,6 +904,7 @@ $("firmware-install").onclick = () =>
       )
     )
       return;
+    const selected = { input: $("input").value, output: $("output").value };
     await protect();
     connection?.close();
     device = null;
@@ -912,6 +915,7 @@ $("firmware-install").onclick = () =>
         firmwarePackage.product,
         (stage, value) =>
           status(`Firmware update: ${stage}${value ? " • " + value : ""}`),
+        selected,
       );
       void recordInstall(firmwarePackage.release,"sample-tool");
       ports();
@@ -969,7 +973,8 @@ chopLibrary=mountChopLibrary({bank:()=>image,load,store,run,play,download,encode
   resample:async(pcm,rate,target)=>{const offline=new OfflineAudioContext(1,Math.ceil(pcm.length*target/rate),target),buffer=offline.createBuffer(1,pcm.length,rate);buffer.copyToChannel(pcm,0);const source=offline.createBufferSource();source.buffer=buffer;source.connect(offline.destination);source.start();return (await offline.startRendering()).getChannelData(0).slice();}
 });
 await chopLibrary.ready;
-arrangeWorkspace();
+// Undo on top belongs to the song draft only while the Songs page is open.
+arrangeWorkspace(page=>{if(page!=="songs"&&activeAudioEditor!==null){activeAudioEditor=null;controls();}if(page==="chops")editors.show();});
 const offlineReady = await caching;
 initializing = false;
 controls();

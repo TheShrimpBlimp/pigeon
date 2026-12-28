@@ -12,6 +12,12 @@ static void ko_pattern_keys(uint32_t notes);
 static void ko_arrange_turn(uint32_t k,int32_t steps);
 #if FELUCCA_SAMPLER_ONLY
 static void ko_scene_capture(void);
+static void ko_capture_apply(void);
+static void ko_live_turn(uint32_t k,int32_t steps);
+static const char *ko_launch_name(void);
+static int ko_live_button(uint32_t b);
+static void ko_scene_request(uint32_t row);
+static void ko_jam_toggle(void);
 #endif
 static int ko_pattern_start(int arrangement);
 static void ko_pattern_preload(void);
@@ -81,6 +87,8 @@ static void ko_product_boot(void)
 {
 #if FELUCCA_SAMPLER_ONLY
     pigeon_restore_tracks=ko_product_tracks;
+    memset(&ko_stage,0,sizeof ko_stage);ko_stage.mutes=255;ko_scene_pending=255;
+    memset(&ko_capture,0,sizeof ko_capture);
     song.sel=0;ko_context=~0u;ko_states[0].on=1;
     ko_product_tracks();ko_prepare();
     for(uint32_t k=0;k<1u+FELUCCA_KO_DUAL;k++)ko_states[k].view=0;
@@ -125,6 +133,80 @@ static void ko_edit_audition(uint32_t knob)
     fm1_irq_on();
 }
 #endif
+/* The three effects pages: sends, the shared delay and reverb, then filter and volume (UMRA's workflow). */
+#define KO_FX3 37u
+static const uint8_t KO_FX[3][4]={{P_DIST,P_CHOR,P_DLY,P_REV},{G_DTIME,G_DFDBK,G_RSIZE,G_RDAMP},{P_E7,P_LEVEL,0xFF,0xFF}};
+static uint32_t ko_fx_page(void) { return ko.view==1 || ko.view==2 ? ko.view : ko.view==KO_FX3 ? 3u : 0u; }
+static uint32_t ko_filter_id(void) { return song.sel==1 ? P_E4 : P_E7; }
+static int16_t *ko_fx_param(uint32_t k,const param_desc_t **pd)
+{
+    uint32_t page=ko_fx_page(),id=KO_FX[page-1u][k];
+    if(id==0xFF)return 0;
+    if(page==2){*pd=&GP[id];return &song.g[id];}
+    if(id==P_E7)id=ko_filter_id();
+    *pd=track_desc(TSEL,id);return &TSEL->p[id];
+}
+/* Knob order: low-pass 0..127 (127 is OFF), then high-pass -1..-64. */
+static int16_t ko_filter_turn(int32_t value,int32_t steps)
+{
+    int32_t at=clamp((value<0?127-value:value)+steps,0,191);
+    return (int16_t)(at>127?127-at:at);
+}
+/* -100 low-pass .. 0 OFF .. +100 high-pass */
+static int32_t ko_filter_percent(int32_t value) { return value<0 ? -value*100/64 : -((127-value)*100+126)/127; }
+static void ko_fx_reset(void)
+{
+    const param_desc_t *pd;
+    mom_restore();
+    for(uint32_t k=0;k<4;k++){int16_t *p=ko_fx_param(k,&pd);if(p)*p=pd->def;}
+}
+/* On the step pages a held SEL turns the white keys into the sixteen steps shown: one key selects its step, and a
+ * later key pressed while it is held stretches its notes up to there (X0X's gesture). */
+static uint8_t ko_step_play;
+static int ko_step_page(void) { return ko.view==7 || ko.view==14 || ko.view==24 || ko.view==31; }
+/* The keys enter steps: stopped, or while the pattern plays with SEL + REC on (Felix Gebhard's idea in Felucca). */
+static int ko_step_entry(void)
+{
+    return ko_home() && ko_step_page() && !(song.rec&(1u<<song.sel)) &&
+        (!transport_busy() || (ko_step_play && song.playing && !chain.running));
+}
+static uint32_t ko_step_base(void) { return ko_seq[song.sel].cursor/16u*16u; }
+static void ko_stretch(uint32_t from,uint32_t to)
+{
+    track_t *t=TSEL;step_t *st=&t->step[from];char text[24]="LENGTH ";int full=0;
+    if(!st->n || st->time!=ST_NOTE){ui_message("NO NOTE ON THE HELD STEP");return;}
+    if(ko_seq[song.sel].end_mode){ui_message("ROLL K2: SELECT TEMPO FIRST");return;}
+    uint32_t li=ko_note_length_index(to-from+1u);
+    step_undo_take(t,0);
+    for(uint32_t slot=0;slot<st->n && slot<4;slot++)
+        full|=ko_note_put(t,from,slot,li<<4|((uint32_t)ko_note_nudge(ko_note_data(&motion,t,from,slot))&15u));
+    t->p[P_SQNT]=0;if(step_ratchet(st)>1)step_set_ratchet(st,1);
+    motion_undo_done(t);
+    fmt_int(text+7,ko_note_lengths[li]);str_cpy(text+str_len(text),li==1?" STEP":" STEPS",8);
+    ui_message(full?"NOTE TIMING STORAGE FULL":text);
+}
+static void ko_step_keys(uint32_t pressed,uint32_t held)
+{
+    uint32_t base=ko_step_base(),from=NSTEP;
+    for(uint32_t k=0;k<27;k++) {
+        if(key_black(k) || !((held>>k)&1u))continue;
+        uint32_t step=base+key_place(k);
+        if(!((pressed>>k)&1u)) {if(from==NSTEP)from=step;}
+        else if(step>=(uint32_t)TSEL->p[P_SLEN])ui_message("PAST THE PATTERN END");
+        else if(from<step)ko_stretch(from,step);
+        else {ko_seq[song.sel].cursor=(uint8_t)step;ko_note_selected[song.sel]=0;from=step;}
+    }
+    ui.force=1;
+}
+static uint32_t ko_step_leds(void)
+{
+    uint32_t mask=0,base=ko_step_base();
+    for(uint32_t k=0;k<27;k++)if(!key_black(k)) {
+        uint32_t step=base+key_place(k);const step_t *st=&TSEL->step[step];
+        if(step<(uint32_t)TSEL->p[P_SLEN] && ((st->n && st->time==ST_NOTE) || step==ko_seq[song.sel].cursor))mask|=1u<<k;
+    }
+    return mask;
+}
 static void ko_knob(uint32_t k, int32_t s)
 {
 #if FELUCCA_KO_MAINT
@@ -142,13 +224,13 @@ static void ko_knob(uint32_t k, int32_t s)
     /* KO always accelerates continuous controls, independently of the
      * standard UI preference. Actions and small discrete choices stay fine. */
     int32_t range = 0;
-    if (ko.view == 0 && song.sel!=1) range = k == 3 ? 64 : 127;
+    if (ko.view == 0 && song.sel!=1) range = k == 3 ? 64 : k || ko_play_edit<=KO_TAB_CENTS || ko_play_edit==KO_TAB_PAN ? 127 : 24;
     else if (ko.view == 0) {
         static const uint8_t ids[4] = {P_LEVEL, P_E1, P_E2, P_E4};
         const param_desc_t *pd = track_desc(t, ids[k]);
         range = pd->fmt == F_ENUM ? 0 : pd->max - pd->min;
     } else if (ko.view >=10 && ko.view<=13) range=127;
-    else if (ko.view <= 2) range = 127;
+    else if (ko_fx_page()) range = 127;
     else if (ko.view==7 && !k) range=GP[G_BPM].max-GP[G_BPM].min;
     else if (ko.view == 3) {
         static const uint8_t ranges[4] = {48, 7, 99, 49};
@@ -159,6 +241,10 @@ static void ko_knob(uint32_t k, int32_t s)
     if (ko.view == 0 && song.sel!=1 && k == 3)
         fast = clamp(fast, s < 0 ? s * 2 : s, s < 0 ? s : s * 2);
     s = fast;
+#if FELUCCA_SAMPLER_ONLY
+    if(ko.view==35){if(k)return;ko_capture.bars=(uint8_t)clamp((ko_capture.bars?ko_capture.bars:1)+s,1,4);ko_capture.confirm=ko_capture.paused=0;ui.force=1;return;}
+    if(ko.view==36){ko_live_turn(k,s);return;}
+#endif
     if (ko.view==8 || ko.view==9 || ko.view==18) ko_arrange_turn(k,s);
     else if(ko.view>=10 && ko.view<=13) ko_mixer_turn(k,s);
     else if(ko.view==23) {
@@ -249,7 +335,7 @@ static void ko_knob(uint32_t k, int32_t s)
         }
         ui.force=1;
     }
-    else if(ko.view==30 && song.sel!=1) {
+    else if(FELUCCA_KO_SCRATCH && ko.view==30 && song.sel!=1) {
         uint32_t id=ko_id();
         if(ko_scratch[id].controls) {
             if(!k) {
@@ -289,7 +375,7 @@ static void ko_knob(uint32_t k, int32_t s)
         ko_pad_params_t *pad=&ko_kit_params[ko_kit_pad];
         if(!k)pad->pitch=(int8_t)clamp(pad->pitch+s,-24,24);
         else if(k==1)pad->level=(uint8_t)clamp(pad->level+s,0,127);
-        else if(k==2)pad->decay=(uint8_t)clamp(pad->decay+s,0,127);
+        else if(k==2){int32_t d=clamp((pad->decay==KO_PAD_LOOP?-1:pad->decay)+s,-1,127);pad->decay=(uint8_t)(d<0?(int32_t)KO_PAD_LOOP:d);}
         else pad->choke=(uint8_t)clamp(pad->choke+s,0,4);
         ko_states[0].dirty=1;ko_states[0].revision++;
     }
@@ -315,7 +401,7 @@ static void ko_knob(uint32_t k, int32_t s)
         else if (k==1) {
             if (transport_busy()) ui_message("STOP TO CHANGE TIMING");
             else { ko_seq[song.sel].end_mode=(uint8_t)(s>0);ko.dirty=1;ko.revision++; memset(ko_seq[song.sel].age,0,sizeof ko_seq[song.sel].age); }
-        } else if (k==2 && !transport_busy()) ko_seq[song.sel].cursor=(uint8_t)clamp((int32_t)ko_seq[song.sel].cursor+s,0,t->p[P_SLEN]-1);
+        } else if (k==2 && (!transport_busy() || ko_step_entry())) ko_seq[song.sel].cursor=(uint8_t)clamp((int32_t)ko_seq[song.sel].cursor+s,0,t->p[P_SLEN]-1);
         else if (k==3) {
             if (transport_busy()) ui_message("STOP TO CHANGE LENGTH");
             else { step_undo_take(t,0x6500u);t->p[P_SLEN]=(int16_t)clamp(t->p[P_SLEN]+s,1,NSTEP);
@@ -333,18 +419,16 @@ static void ko_knob(uint32_t k, int32_t s)
             static const uint8_t ids[4] = {P_LEVEL, P_E1, P_E2, P_E4};
             uint32_t id = ids[k];
             const param_desc_t *pd = track_desc(t, id);
-            t->p[id] = (int16_t)param_turn(pd, t->p[id], s);
+            t->p[id] = id==P_E4 ? ko_filter_turn(t->p[id], s) : (int16_t)param_turn(pd, t->p[id], s);
             motion_capture(t, id, t->p[id]);
         }
-    } else if (ko.view <= 2) {
-        static const uint8_t ids[2][4] = {{P_E7, P_DLY, P_CHOR, P_REV}, {P_DIST, G_DTIME, G_DFDBK, P_LEVEL}};
-        uint32_t id = ids[ko.view - 1u][k];
-        int global = ko.view == 2 && (k == 1 || k == 2);
-        if (ko.view == 1 && !k && song.sel==1) id = P_E4;
-        const param_desc_t *pd = global ? &GP[id] : track_desc(t, id);
-        int16_t *p = global ? &song.g[id] : &t->p[id];
-        *p = (int16_t)param_turn(pd, *p, s);
-        if (!global && !mom.n) motion_capture(t, id, *p);
+    } else if (ko_fx_page()) {
+        const param_desc_t *pd;
+        int16_t *p = ko_fx_param(k, &pd);
+        if (p) {
+            *p = pd->min == -64 ? ko_filter_turn(*p, s) : (int16_t)param_turn(pd, *p, s);
+            if (ko.view != 2 && !mom.n) motion_capture(t, KO_FX[ko_fx_page() - 1u][k] == P_E7 ? ko_filter_id() : KO_FX[ko_fx_page() - 1u][k], *p);
+        }
     } else if (ko.view == 5 && song.sel!=1) {
         if (!k) ko_flag_turn(KO_NO_LOOP, s);
         else if (k == 1) ko_flag_turn(KO_LATCH, s);
@@ -414,6 +498,11 @@ static void ko_fx_number(uint32_t slot,const char *label,int32_t value,const cha
 {
     char text[16];fmt_int(text,value);ko_fx_panel(slot,108,label,text,unit,value<0?-value:value,maximum);
 }
+static void ko_filter_panel(uint32_t slot,const char *label,int32_t value)
+{
+    int32_t v=ko_filter_percent(value);
+    if(v)ko_fx_number(slot,label,v,v<0?"LP":"HP",100);else ko_fx_panel(slot,108,label,"OFF","",0,100);
+}
 static void ko_card(uint32_t slot,const char *label,const char *value)
 {ko_fx_panel(slot,108,label,value,"",0,0);}
 static void ko_page(const char *title,const char *hint,const char *navigation)
@@ -463,6 +552,18 @@ static const voice_t *ko_latest_voice(void)
     for(uint32_t i=0;i<NVOICE;i++) { const voice_t *v=&TSEL->v[i];
         if(v->active && v->s[6]==1 && (!latest || (int32_t)(v->age-latest->age)>0)) latest=v; }
     return latest;
+}
+/* Cut the sounding chop where it is playing, and stay with it: tap along to chop by ear (Bubba's idea). */
+static int ko_tap_cut(void)
+{
+    const voice_t *v=ko_latest_voice();
+    if(!v)return 0;
+    uint32_t j=((uint32_t)v->s[4]>>8)&63u,at=v->ph[0];const ko_table_t *d=ko_table();
+    if(j<d->n && at>=d->chop[j].a+SLC_MIN && at+SLC_MIN<=d->chop[j].b) {
+        ko_select(j);ko.cursor=at;
+        ui_message(ko_split()?"CUT":"32 CHOPS IS THE MOST");
+    } else ui_message("TOO CLOSE TO THE EDGE");
+    ui.force=1;return 1;
 }
 /* Reuse the existing canvas. Each changed column lands with its final colours,
  * without a background clear before the waveform or markers. */
@@ -516,6 +617,7 @@ static const char *ko_seq_status(void)
     if(ko_fill)return "FILL / RELEASE ARP TO END";
     if(seq_counting()) return "COUNT-IN / OCT STEP SIZE";
     if(song.rec & (1u<<song.sel)) return song.playing ? "RECORDING / OCT STEP SIZE" : "REC ARMED / OCT STEP SIZE";
+    if(song.playing && ko_step_play)return "PLAYING / KEYS WRITE STEPS";
     return song.playing ? "PLAYING / OCT STEP SIZE" : "STOPPED / REC TO ARM";
 }
 /* PIGEON piano roll: note/chop keys vertically, sixteen of up to 64 steps horizontally.
@@ -552,7 +654,7 @@ static void ko_seq_draw(int force)
 {
     ko_line(199,ko_seq_status(),T_THEME);
     static uint32_t state[16];
-    uint32_t current=song.playing ? TSEL->seq_idx : ko_seq[song.sel].cursor;
+    uint32_t current=song.playing && !ko_step_entry() ? TSEL->seq_idx : ko_seq[song.sel].cursor;
     uint32_t base=(current/16u)*16u, length=TSEL->p[P_SLEN];
     char status[48], value[12];fmt_int(value,length);
     str_cpy(status,ko_piano_roll[song.sel]?"ROLL / K4 LEN ":"K4 LENGTH ",sizeof status);str_cpy(status+str_len(status),value,sizeof status-str_len(status));
@@ -646,7 +748,7 @@ static void ko_draw(void)
             ui.force=1;
         }
     }
-    if(ko.view==8 || ko.view==9 || ko.view==29 || ko.view==30 || (ko.view==0 && song.sel!=1 && ko_queue[ko_id()].on)) ui.force=1; /* runtime queued/playing slot and section */
+    if(ko.view==8 || ko.view==9 || ko.view==36 || ko.view==29 || ko.view==30 || (ko.view==0 && song.sel!=1 && ko_queue[ko_id()].on)) ui.force=1; /* runtime queued/playing slot and section */
     if (!layout && !ui.force && revision == ko.revision && generation == smp_user_gen && part == song.sel && view == ko.view) { ko_playhead(); if(ko.view==7) ko_seq_draw(0); if(ko.view==27) ko_sync_speed_draw(); return; }
     if(layout) {
         ko_line_n=0;ko_fx_valid=0;ko_ui_valid=1;ko_play_x=-1;ko_wave_span=0;ko_follow_a=~0u;
@@ -672,19 +774,25 @@ static void ko_draw(void)
             uint32_t a = ko.cursor > span / 2 ? ko.cursor - span / 2 : 0;
             if (a > s->len - span) a = s->len - span;
             if(ko_follow_a!=~0u) a=ko_follow_a;
-            ko_line(52, ko_play_edit==5?"K1 CROSSFADE / K2 END":ko_play_edit==4?"K1 GAIN / K2 END":ko_play_edit==3?"K1 CENTS / K2 END":ko_play_edit==2?"K1 DIRECTION / K2 END":ko_play_edit?"K1 PLAY POINT / K2 END":"K1 LOOP START / K2 END", T_MID);
+            static const char *const tab_name[KO_TABS]={"K1 START / K2 END","K1 PLAY POINT / K2 END","K1 DIRECTION / K2 END","K1 CENTS / K2 END","K1 GAIN / K2 END","K1 CROSSFADE / K2 END","K1 SEMITONES / K2 END","K1 PAN / K2 END"};
+            ko_line(52,tab_name[ko_play_edit],T_MID);
             ko_line(74, "K3 SCROLL / K4 ZOOM", T_MID);
             ko_wave_draw(a,span,c,layout);
-            if(ko_play_edit==5)ko_value(184,"LOOP CROSSFADE ms ",c->xfade);else if(ko_play_edit==4)ko_value(184,"GAIN percent ",(c->gain?c->gain:256)*100u/256u);else if(ko_play_edit==3)ko_value(184,"FINE cents ",c->cents);else if(ko_play_edit==2)ko_line(184,c->reverse?"REVERSE":"FORWARD",T_THEME);else ko_value(184, "OCT PITCH semis ", c->pitch);
+            if(ko_play_edit==KO_TAB_XFADE)ko_value(184,"LOOP CROSSFADE ms ",c->xfade);
+            else if(ko_play_edit==KO_TAB_GAIN){int32_t db=ko_gain_db(c->gain);if(db<-30)ko_line(184,"GAIN dB -INF",T_THEME);else ko_value(184,"GAIN dB ",db);}
+            else if(ko_play_edit==KO_TAB_CENTS)ko_value(184,"FINE cents ",c->cents);
+            else if(ko_play_edit==KO_TAB_REVERSE)ko_line(184,c->reverse?"REVERSE":"FORWARD",T_THEME);
+            else if(ko_play_edit==KO_TAB_PAN){if(c->pan)ko_value(184,c->pan<0?"PAN LEFT ":"PAN RIGHT ",c->pan<0?-c->pan*100/64:c->pan*100/63);else ko_line(184,"PAN CENTRE",T_THEME);}
+            else ko_value(184, "OCT PITCH semis ", c->pitch);
 
         }
-        if(s && tab->n){if(ko_queue[ko_id()].on)ko_value(205,"QUEUE / WAITING ",ko_queue[ko_id()].count);else ko_line(205,"EDIT CHOPS / FX EFFECTS",T_MID);ko_line(224,"LFO NEXT CONTROL / SEL END",T_MID);}
+        if(s && tab->n){if(ko_queue[ko_id()].on)ko_value(205,"QUEUE / WAITING ",ko_queue[ko_id()].count);else ko_line(205,"EDIT CHOPS / FX EFFECTS",T_MID);ko_line(224,"SELECT KNOB NEXT / SEL END",T_MID);}
     } else if (ko.view == 0) {
         ko_page("DRUM KIT", "16 PADS / ONE-SHOT SAMPLES", "ENV PAD / FX EFFECTS");
         ko_fx_number(0,"K1 LEVEL",TSEL->p[P_LEVEL],"",127);
         ko_fx_number(1,"K2 PITCH",TSEL->p[P_E1],"",127);
         ko_fx_number(2,"K3 CRUSH",TSEL->p[P_E2],"",127);
-        ko_fx_number(3,"K4 TONE",TSEL->p[P_E4],"",127);
+        ko_filter_panel(3,"K4 TONE",TSEL->p[P_E4]);
     } else if (ko.view==7) {
         ko_line(52,ko_seq[song.sel].end_mode?"K2 TIMING: SAMPLE END":"K2 TIMING: TEMPO",T_THEME);
         char timing[48], bpm[12];fmt_int(bpm,song.g[G_BPM]);
@@ -759,10 +867,10 @@ static void ko_draw(void)
 #endif
 #if FELUCCA_USB_SAMPLE
     else if(ko.view==33){
-        ko_page("USB SAMPLER","",ko_usb.state>=5?"CONFIRM ABOVE / LFO BACK":ko_usb.state==4?"ENV RETRY / SEL KEEP / LFO DROP":"ENV REC/STOP / LFO DROP");
+        ko_page("USB SAMPLER","",ko_usb.state>=5?"CONFIRM ABOVE / LFO BACK":ko_usb.state==4?"ENV RETRY / SEL KEEP / LFO DROP":ko_usb.state || song.sel==1?"ENV REC/STOP / LFO DROP":ko_usb_slow()?"ENV REC / EDIT RATE 11K":"ENV REC / EDIT RATE 22K");
         if((ko_usb.state?ko_usb.target:song.sel==1?2:song.sel==2)==2)ko_value(66,"DRUM PAD ",(ko_usb.state?ko_usb.pad:ko_kit_pad)+1);
         else ko_line(66,(ko_usb.state?ko_usb.target:song.sel==2)?"DESTINATION SONG 2":"DESTINATION SONG 1",T_MID);
-        if(ko_usb.state>=4){ko_value(80,"K1 START ms ",ko_usb.trim_a*20u/441u);ko_value(102,"K2 END ms ",ko_usb.trim_b*20u/441u);}
+        if(ko_usb.state>=4){ko_value(80,"K1 START ms ",ko_usb_ms(ko_usb.trim_a));ko_value(102,"K2 END ms ",ko_usb_ms(ko_usb.trim_b));}
         else {ko_value(80,"INPUT / 100: ",ko_usb.level);
         ko_line(102,ko_usb.clipped?"CLIP / LOWER HOST LEVEL":usb_sample.alt?"INPUT READY":"SELECT USB AUDIO OUT",T_MID);}
         const char *status=ko_usb.state==1?(ko_usb.triggered?"RECORDING":"WAITING FOR AUDIO"):ko_usb.state==2?"FINISHING":ko_usb.state==4?(ko_usb.preview?"PLAYING / PLAY STOP":"READY / PLAY LISTEN"):ko_usb.state==5?"REPLACE? SEL YES / LFO BACK":ko_usb.state==6?"RETRY? ENV YES / LFO BACK":ko_usb.state==3?"TAKE FAILED":ko_rec_options.reclaim?"RECLAIM? SEL YES / LFO NO":"ENV START / FX EXIT";
@@ -771,11 +879,11 @@ static void ko_draw(void)
             ko_value(154,"K1 THRESHOLD % ",ko_rec_options.threshold);
             ko_value(178,ko_rec_options.bars?"K3 BARS ":"K2 SECONDS ",ko_rec_options.bars?ko_rec_options.bars:ko_rec_options.seconds);
         } else {
-            ko_value(154,ko_usb.state>=4?"KEEP ms ":"REC SEC ",ko_usb.state>=4?(ko_usb.trim_b-ko_usb.trim_a)*20u/441u:ko_usb.samples/22050u);
+            ko_value(154,ko_usb.state>=4?"KEEP ms ":"REC SEC ",ko_usb.state>=4?ko_usb_ms(ko_usb.trim_b-ko_usb.trim_a):ko_usb_seconds(ko_usb.samples));
             ko_value(178,"LEFT SEC ",ko_usb_remaining());
         }
         if(ko_usb.state==3)ko_line(205,ko_usb.error==11?"USB STREAM RESET":ko_usb.error==12?"USB PACKET ERROR":ko_usb.error==13?"USB RECORD BUFFER FULL":ko_usb.error==14?"USB RECEIVE OVERRUN":ko_usb.error==15?"USB DISCONNECTED":ko_usb.error==16?"USB SUSPENDED":ko_usb.error==1?"NO USB STREAM":ko_usb.error==2?"TAKE TOO SHORT":"FLASH ERROR",T_MID);
-        else if(!ko_usb.state)ko_line(205,"SEL RECLAIM / BACK UP FIRST",T_MID);
+        else if(ko_usb.state<2)ko_value(205,"K4 MONITOR % ",ko_rec_options.monitor);
         else ko_line(205,"BACK UP BEFORE REPLACING",T_MID);
     }
 #endif
@@ -836,12 +944,21 @@ static void ko_draw(void)
         ko_fx_number(0,"K1 SOURCE",ko.selected+1,"",0);ko_fx_number(1,"K2 DESTINATION",ko_copy_chop+1,"",0);
         ko_card(2,"K3 TURN RIGHT","SWAP");ko_card(3,"K4 TURN RIGHT","MOVE");
     } else if(ko.view==20) {
-        ko_page("CHOP / COPY + SPLIT", "REC COPY WHOLE CHOP", "SEL KEEP / ENV MOVE / FX GROUPS");
+        ko_page("CHOP / COPY + SPLIT", "REC COPY / EDIT CUT AS IT PLAYS", "SEL KEEP / ENV MOVE / FX GROUPS");
         ko_fx_number(0,"K1 TARGET",ko.selected+1,"",0);ko_fx_number(1,"K2 COPY FROM",ko_copy_chop+1,"",0);
         ko_card(2,"K3 + / -","DUPE / SPLIT");ko_card(3,"K4 + / -","SET / MERGE");
-    } else if(ko.view==21) {
+    }
+#if FELUCCA_SAMPLER_ONLY
+    else if(ko.view==35){
+        ko_page("CAPTURE RECENT NOTES","SELECTED TRACK / LAST 128 HITS","ENV CAPTURE / LFO BACK");
+        ko_fx_number(0,"K1 BARS",ko_capture.bars?ko_capture.bars:1,"",0);
+        ko_card(1,"SOURCE","PADS / MIDI");ko_card(2,"AUDIO","UNCHANGED");
+        ko_card(3,"REPLACE TRACK",ko_capture.confirm?"ENV CONFIRM":"WITH UNDO");
+    }else if(ko.view==36){ko_live_draw();}
+#endif
+    else if(ko.view==21) {
         static const char *const click[]={"OFF","REC","ON"},*const count[]={"OFF","1 BAR","2 BARS"},*const quant[]={"OFF","1/16","1/8"};
-        ko_page("RECORDING", "QUANTIZE DURING LIVE RECORD", "ENV TAP / LFO TIMING");
+        ko_page("RECORDING", "QUANTIZE DURING LIVE RECORD", "FX CAPTURE / ENV TAP / LFO BACK");
         ko_card(0,"K1 METRONOME",click[rp_get(RP_CLICK)]);ko_card(1,"K2 COUNT-IN",count[rp_get(RP_COUNTIN)]);
         ko_card(2,"K3 QUANTIZE",quant[ko_quantize[song.sel]]);
         ko_card(3,song.sel==1?"PAD CHOKES":"K4 SONG CHOKE",song.sel==1?"ENV ON KIT":ko_choke[ko_id()]?"ON":"OFF");
@@ -850,14 +967,14 @@ static void ko_draw(void)
         ko_page("PATTERN / VARIATIONS", "STOP + RELEASE PADS TO EDIT", "FX TOOLS / ENV BACK");
         ko_card(0,"K1 DESTINATION",slot);ko_card(1,"K2 CLEAR","NOTES");ko_card(2,"K3 CLEAR","LOCKS");ko_card(3,"K4 DUPLICATE","TO SLOT");
     } else if(ko.view==18) {
-        ko_page("ARRANGEMENT / TOOLS", "SAVE STORES ALL TRACKS", "ENV VARIATIONS / EDIT BACK");
-        ko_card(0,"K1 LAUNCH",chain_config.rsv[0]==1?"PATTERN END":"NEXT BAR");
+        ko_page("ARRANGEMENT / TOOLS", "SAVE STORES ALL TRACKS", "FX LIVE / ENV VARIATIONS");
+        ko_card(0,"K1 LAUNCH",ko_launch_name());
         ko_card(1,"K2 MOVE SECTION","LEFT / RIGHT");ko_card(2,"K3 TURN RIGHT","DUPLICATE");ko_fx_number(3,"SECTION",ko_section+1,"",0);
     } else if(ko.view==16) {
         ko_pad_params_t *p=&ko_kit_params[ko_kit_pad];
-        ko_page("DRUM PAD", "DECAY 0 FULL / GROUP 0 OFF", "LFO ROLL / ENV BACK");
+        ko_page("DRUM PAD", "K3 LEFT: LOOP / GROUP 0 OFF", "LFO ROLL / ENV BACK");
         ko_fx_number(0,"K1 PITCH",p->pitch,"st",0);ko_fx_number(1,"K2 LEVEL",p->level,"",127);
-        ko_fx_number(2,"K3 DECAY",p->decay,"",0);ko_fx_number(3,"K4 CHOKE GROUP",p->choke,"",0);
+        if(p->decay && p->decay<KO_PAD_LOOP)ko_fx_number(2,"K3 DECAY",p->decay,"",0);else ko_fx_panel(2,108,"K3 DECAY",p->decay?"LOOP":"FULL","",0,0);ko_fx_number(3,"K4 CHOKE GROUP",p->choke,"",0);
     } else if(ko.view==14) {
         step_t *n=&TSEL->step[ko_seq[song.sel].cursor];int16_t gate=TSEL->p[P_SGATE];
         (void)motion_lock_get(TSEL,ko_seq[song.sel].cursor,P_SGATE,&gate);
@@ -877,21 +994,25 @@ static void ko_draw(void)
         ko_card(0,"K1 SONG 1",trk[0].p[P_MUTE]?"MUTED":"ON");ko_card(1,"K2 DRUM KIT",trk[1].p[P_MUTE]?"MUTED":"ON");
         ko_card(2,"K3 SONG 2",trk[2].p[P_MUTE]?"MUTED":"ON");
         ko_card(3,"K4 SOLO",ko_solo<0?"OFF":ko_solo==0?"SONG 1":ko_solo==1?"DRUM KIT":"SONG 2");
-    } else if (ko.view==1 || ko.view==2) {
-        ko_line(49,ko.view==1?"FX 1/2 / AMOUNT 0-127":"FX 2/2 / * SHARED DELAY",T_MID);
+    } else if (ko_fx_page()) {
+        ko_line(49,ko.view==1?"FX 1/3 / TRACK SENDS":ko.view==2?"FX 2/3 / SHARED BY ALL TRACKS":"FX 3/3 / FILTER + VOLUME",T_MID);
         if(ko.view==1) {
-            ko_fx_number(0,"K1 FILTER",TSEL->p[song.sel==1?P_E4:P_E7],"",127);
-            ko_fx_number(1,"K2 DELAY",TSEL->p[P_DLY],"",127);
-            ko_fx_number(2,"K3 CHORUS",TSEL->p[P_CHOR],"",127);
-            ko_fx_number(3,"K4 REVERB",TSEL->p[P_REV],"",127);
-        } else {
             ko_fx_number(0,"K1 DRIVE",TSEL->p[P_DIST],"",127);
-            ko_fx_panel(1,108,"K2 TIME *",N_DTIME[song.g[G_DTIME]],"",0,0);
-            ko_fx_number(2,"K3 FEEDBK *",song.g[G_DFDBK],"",120);
-            ko_fx_number(3,"K4 LEVEL",TSEL->p[P_LEVEL],"",127);
+            ko_fx_number(1,"K2 CHORUS",TSEL->p[P_CHOR],"",127);
+            ko_fx_number(2,"K3 DELAY",TSEL->p[P_DLY],"",127);
+            ko_fx_number(3,"K4 REVERB",TSEL->p[P_REV],"",127);
+        } else if(ko.view==2) {
+            ko_fx_panel(0,108,"K1 DLY TIME",N_DTIME[song.g[G_DTIME]],"",0,0);
+            ko_fx_number(1,"K2 DLY FEEDBK",song.g[G_DFDBK],"",120);
+            ko_fx_number(2,"K3 REV SIZE",song.g[G_RSIZE],"",127);
+            ko_fx_number(3,"K4 REV DAMP",song.g[G_RDAMP],"",127);
+        } else {
+            char volume[16]="-INF";if(TSEL->p[P_LEVEL]>0)fmt_fix(volume,LEVEL_DB_X10[TSEL->p[P_LEVEL]],1);
+            ko_filter_panel(0,"K1 FILTER",TSEL->p[ko_filter_id()]);
+            ko_fx_panel(1,108,"K2 VOLUME",volume,"dB",TSEL->p[P_LEVEL],127);
         }
         ko_line(205,"FX NEXT / ENV COMPRESSOR",T_MID);
-        ko_line(224,"EDIT RESET / HOME SAMPLE",T_MID);
+        ko_line(224,"EDIT RESET PAGE / HOME SAMPLE",T_MID);
     } else if (ko.view == 5 && song.sel!=1) {
         const ko_table_t *tab=ko_table();
         ko_page("CHOP / PLAYBACK", "ENV ENVELOPE / LFO CHOPS", FELUCCA_USB_SAMPLE?"FX USB SAMPLE / ARP QUEUE":FELUCCA_KO_SCRATCH?"FX SCRATCH / ARP QUEUE":"ARP CHOP QUEUE");

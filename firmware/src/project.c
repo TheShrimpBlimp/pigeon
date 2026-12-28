@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
+#include "../hal/fm1_flash_id.h"
 /* Projects: four slots. The slots live in .noinit RAM: they
  * survive resets and UBOOT entry. With FELUCCA_FLASH (default) every save
  * also goes to flash through storage.c, and an
@@ -316,7 +317,7 @@ static void proj_phys(project_t *q)
  * over to FM6's macros. Idempotent */
 static void proj_fm4(project_t *q)
 {
-#if !FELUCCA_FM4
+#if !FELUCCA_FM4 && !FELUCCA_SAMPLER_ONLY
     uint32_t k, i, n, hit = 0;
     for (k = 0; k < NTRK; k++) {
         proj_trk_t *d = &q->t[k];
@@ -828,6 +829,10 @@ static void proj_fetch(uint32_t slot)
 }
 #endif
 
+#if FELUCCA_SAMPLER_ONLY
+/* Keep legacy synth patches as packed backup bytes, never active synth state. */
+static uint8_t pigeon_legacy_fm6[NTRK][FM6_PACKED] __attribute__((section(".pool")));
+#endif
 static void project_capture(project_t *p)
 {
     uint32_t i;
@@ -847,7 +852,11 @@ static void project_capture(project_t *p)
         p->t[i].engine = trk[i].eng_req;
         p->t[i].preset = trk[i].preset;
         memcpy(p->t[i].step, trk[i].step, sizeof trk[i].step);
+#if FELUCCA_SAMPLER_ONLY
+        memcpy(p->fm6[i],pigeon_legacy_fm6[i],FM6_PACKED);
+#else
         fm6_pack(fm6_patch[i], p->fm6[i]);
+#endif
     }
     p->motion = motion;
     motion_unguard(f);
@@ -1002,6 +1011,10 @@ static int project_restore_runtime(const project_t *input)
     panic_req = (1u << NTRK) - 1u;
     fm1_irq_off();                                      /* the audio ISR must not see half a project */
     seq_stop();
+#if FELUCCA_SAMPLER_ONLY
+    memset(&ko_stage,0,sizeof ko_stage);ko_stage.mutes=255;ko_scene_pending=255;
+    memset(&ko_capture,0,sizeof ko_capture);
+#endif
 #if FELUCCA_KO
     ko_pattern_commit=255;
 #endif
@@ -1027,12 +1040,16 @@ static int project_restore_runtime(const project_t *input)
         t->preset = FELUCCA_SAMPLER_ONLY && !eng_ok(e) ? s->preset : (uint8_t)(ENGINES[e]->npresets ? (s->preset >= PROJ_DEF_KEEP ? 0u : s->preset) % ENGINES[e]->npresets : 0u);
         memcpy(t->step, s->step, sizeof t->step);
         proj_steps(t->step);
+#if FELUCCA_SAMPLER_ONLY
+        memcpy(pigeon_legacy_fm6[k],p->fm6[k],FM6_PACKED);
+#else
         {   /* the project's own FM6 patch, never reloaded from SLOT: F n if it is that factory patch, else OWN */
             uint8_t v[FP_SIZE + 1u];
             fm6_unpack(p->fm6[k], v);
             fm6_set_patch(k, v);
             fm6_adopt(k);
         }
+#endif
     }
     memcpy(song.mch,p->mch,sizeof song.mch);
     midi_route=MIDI_ROUTE_AGAIN;
@@ -1100,7 +1117,8 @@ static void persist_boot(void)                    /* before settings_init / pane
 #if FELUCCA_FLASH
     persist_t p;
     uint32_t f = irq_save();
-    flash_ok = FL_FAR(fl_jedec_ram)() == 0x856014u;       /* the expected 1 MiB part, else stay RAM-only */
+    fm1_flash_id = FL_FAR(fl_jedec_ram)();
+    flash_ok = fm1_flash_known(fm1_flash_id); /* unknown parts stay RAM-only */
     irq_restore(f);
     if (!flash_ok)
         return;
@@ -1279,7 +1297,11 @@ static uint32_t autosave_sig(void)
         h = as_mix(h, &t->eng_req, 1);
         h = as_mix(h, &t->preset, 1);
         h = as_mix(h, t->step, sizeof t->step);
+#if FELUCCA_SAMPLER_ONLY
+        h = as_mix(h,pigeon_legacy_fm6[i],FM6_PACKED);
+#else
         h = as_mix(h, fm6_patch[i], sizeof fm6_patch[i]);
+#endif
     }
     for (i = 0; i < G_COUNT; i++)
         if (i != G_SLOT && i != G_NAME && i != G_LOAD && i != G_SAVE)

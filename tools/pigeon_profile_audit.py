@@ -17,6 +17,9 @@ def audit(disassembly):
         "console_poll", "analog_render", "phase_render", "lofi_render",
         "formant_render", "trio_render", "wheel_render", "grain_render",
         "phys_render", "drum_render", "noise_render", "fm6_render", "digital_render",
+        "perf_pre", "perf_block", "perf_master", "perf_flanger", "perf_phaser", "perf_throw",
+        "arp_fire", "arp_chord", "arp_pick", "arp_list", "chord_tones",
+        "fm4_convert", "fm4_load_preset", "fm6_pack", "fm6_unpack", "fm6_sanitize", "fm6_set_patch",
     }
     leaked = sorted(s for s in symbols if s.split(".")[0] in forbidden or s.startswith("graph_"))
     missing = sorted({"ko_draw", "ui_input", "sample_render", "slice_render"} - symbols)
@@ -45,7 +48,8 @@ def audit_assets(path):
             if info & 15 == 1 and size and index:
                 label = strings[name:].split(b"\0", 1)[0].decode("ascii", errors="replace")
                 objects[label] = size
-    leaked = sorted(set(objects) & {"up_bank", "upf", "FM6_FACTORY", "brand_splash_pixels", "KC_DATA"})
+    retired = {"up_bank", "upf", "FM6_FACTORY", "brand_splash_pixels", "KC_DATA", "eng_kit_mem", "fm6_patch", "ko_scratch", "ko_cues"}
+    leaked = sorted(name for name in objects if name.split(".")[0] in retired)
     if leaked:
         raise ValueError(f"PIGEON retains legacy/uncompressed assets: {leaked}")
     if not objects.get("brand_splash_rle") or not objects.get("brand_splash_row_offsets"):

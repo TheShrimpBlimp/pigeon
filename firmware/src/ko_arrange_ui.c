@@ -52,7 +52,7 @@ static void ko_arrange_draw(int force)
         ko_pattern_tiles(force);
         ko_line(158,song.playing?"K2 BAR- / PATTERN END+":"K1 SLOT / K2 COPY FROM",T_MID);
         ko_line(176,"K3 CHAIN ADD+ / REMOVE-",T_MID);
-        ko_line(194,"FX COPY / LFO PASTE",T_MID);
+        ko_line(194,song.playing?"LFO LIVE / ENV TOOLS":"FX COPY / LFO PASTE",T_MID);
         ko_line(205,"SAVE ALL / PLAY LOOP",T_MID);
         ko_line(224,"SEL ARRANGE / EDIT BACK",T_MID);
     } else {
@@ -65,7 +65,7 @@ static void ko_arrange_draw(int force)
             char pattern[16]={r->slot[song.sel]<4?(char)('A'+r->slot[song.sel]):'-',0};
             if(chain_config.rsv[1]==0x4D && ((r->slot[3]>>song.sel)&1u))str_cpy(pattern+1," MUTED",sizeof pattern-1);
             ko_card(1,"K2 THIS TRACK",pattern);
-            ko_fx_number(2,"K3 REPEATS",r->repeat,"",0);
+            ko_fx_number(2,chain_config.rsv[2]==0x4A?"K3 BARS":"K3 REPEATS",r->repeat,"",0);
         }else {ko_card(1,"KEYS 1-4 APPEND","A / B / C / D");ko_card(2,"K3 REPEATS","EMPTY");}
         ko_card(3,"K4 + / -","INSERT / DEL");
 #if FELUCCA_SAMPLER_ONLY
@@ -73,3 +73,18 @@ static void ko_arrange_draw(int force)
 #endif
     }
 }
+
+#if FELUCCA_SAMPLER_ONLY
+static void ko_live_draw(void){
+ const char *title=ko_stage.record==2?"LIVE / JAM ARMED":ko_stage.record?"LIVE / JAM RECORDING":ko_stage.full?"LIVE / JAM FULL":ko_stage.ready?"LIVE / JAM READY":"LIVE / MUTES + SCENES";
+ ko_page(title,"","ENV PATTERNS / FX BACK");
+ ko_card(0,"K1 LAUNCH",ko_stage.record?"NEXT BAR":ko_launch_name());
+ uint32_t mask=ko_stage.mutes<8?ko_stage.mutes:ko_live_mute_mask();
+ for(uint32_t k=0;k<3;k++)ko_card(k+1,k==0?"K2 SONG 1":k==1?"K3 DRUM KIT":"K4 SONG 2",mask&(1u<<k)?(ko_stage.mutes<8?"MUTED *":"MUTED"):(ko_stage.mutes<8?"ON *":"ON"));
+ if(ko_stage.confirm)ko_line(205,ko_stage.confirm==1?"SEL AGAIN: REPLACE SONG":"LFO AGAIN: DISCARD JAM",T_ACCENT);
+ else if(ko_scene_pending<chain_config.count)ko_value(205,"QUEUED SCENE / LFO CANCEL ",ko_scene_pending+1);
+ else if(ko_stage.mutes<8)ko_line(205,"* QUEUED / LFO CANCEL",T_MID);
+ else if(ko_stage.record || ko_stage.ready)ko_value(205,"JAM SECTIONS / REC STOP ",ko_stage.draft.count);
+ else ko_line(205,"REC JAM / PADS SCENES",T_MID);
+}
+#endif

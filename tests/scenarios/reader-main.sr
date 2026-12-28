@@ -3,15 +3,15 @@ wait 300
 silent
 listen
 said Waveform
-said Knob 1, start
+said Knob 1, loop start
 where
-said Knob 1, start
+said Knob 1, loop start
 clear
 page 1
 wait 240
-said Effects amounts
+said Effects sends
 turn 2 1
-said delay
+said chorus
 clear
 page 19
 wait 240

@@ -27,7 +27,7 @@ said Presets, tuning 0 cents
 clear
 preset 1
 said Tuning 1 cents
-press SCL
+press SEL
 said TUNING RESET
 where
 said Presets, tuning 0 cents
@@ -68,7 +68,7 @@ said notes 60, 64, 67, 72
 listen
 page 0
 where
-said Knob 1, start
+said Knob 1, loop start
 disconnect
 clear
 page 30

@@ -54,6 +54,7 @@ static int ota_prog(uint32_t off, const void *p, uint32_t n) { (void)off; (void)
 static int ota_fread(uint32_t off, void *p, uint32_t n) { return fl_read_ram(off, p, n); }
 static void ota_show(uint32_t step, int32_t code) { (void)step; (void)code; }
 static void ota_commit(const uint8_t *parm) { (void)parm; }
+#define OTA_FLASH_ID fm1_flash_id
 #include "../src/ota.c"
 
 /* ---- ldr_core.c hooks: interrupts are off for the whole loader ---- */
@@ -72,7 +73,13 @@ static void ldr_record_clear(void)
 {
     fm1_updata_parm_clear();                        /* CRC 0: the SPL ignores it on a warm reset */
 }
-static void ldr_progress(uint32_t done, uint32_t total) { (void)done; (void)total; ldr_poll(); }
+static void ldr_progress(uint32_t done, uint32_t total)
+{
+    uint8_t progress[4];
+    ota_wr16(progress, done >> 12); ota_wr16(progress + 2, total >> 12);
+    (void)ota_send_msg(0x32, progress, sizeof progress);
+    ldr_poll();
+}
 #include "ldr_core.c"
 
 extern uint32_t _bss_start[], _bss_end[];
@@ -81,6 +88,8 @@ void ldr_main(void)
 {
     fm1_wdt_arm(0x0D);                              /* ~8 s, fed by ldr_poll */
     fm1_time_init();
+    (void)irq_save(); /* loader owns the CPU until reset */
+    fm1_flash_id = fl_jedec_ram();
     usb_start();
     for (;;) {
         ldr_poll();
@@ -93,6 +102,7 @@ void ldr_main(void)
         ota_service();                              /* handshake */
         if (usb.ota_req) {
             usb.ota_req = 0;
+            if (!fm1_flash_known(fm1_flash_id)) continue; /* no writes on unknown hardware */
             if (ldr_session() == 0) {
                 fm1_delay_ms(200);                  /* the "success" reply leaves */
                 usb_detach();
@@ -106,6 +116,7 @@ void ldr_main(void)
 void ldr_cstart(void)
 {
     uint32_t *p;
+    fm1_cpu1_stop(); /* before clearing RAM that a stale worker could still use */
     ldr_record_clear();                             /* first thing: a crash below cannot loop through a
                                                      * warm reset; resume after power loss uses the flash record */
     for (p = _bss_start; p < _bss_end; p++)

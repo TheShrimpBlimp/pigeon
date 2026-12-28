@@ -74,6 +74,21 @@ backups and offline use.
 It uses the separate website checkout in `web/site/`. Building a local site does
 not deploy it. Match the label to the actual embedded firmware version.
 
+### Beta test installer
+
+`web/make_beta.py` adds an unlisted installer for testers to a checkout of the
+website, beside the public release and without changing it:
+
+```sh
+.venv/bin/python web/make_beta.py build/pigeon.fwsc WEBSITE/dist/client develop/pigeon-v1.0
+```
+
+It writes `beta/` with the page, the sample tool (with its own browser library and
+offline cache), the package, its licences and the source of the
+given commit, which must have the firmware the package was built from. The label
+comes from `project_identity.h`. The page is not linked and asks search engines
+to stay away, but anybody with the address can open it once the website is deployed.
+
 ## Checks and UI renders
 
 Use focused checks for the affected behavior during development. For the full
@@ -139,3 +154,18 @@ local candidate and short physical smoke test. Candidate generation does not
 flash, publish, tag or push a release. Keep the generated manifest and checksums
 with the package actually tested. Full host/recovery/reader and browser checks
 are required for this release; see the final validation report under `build/`.
+
+## 1.0 development hardware safeguards
+
+The current development source supports the known `0x856014` and `0xB36014`
+flash IDs in the app and update loader. Device validation of this candidate is
+pending; see [the hardware matrix](docs/PIGEON_V10_HARDWARE_TEST.md). Generate a
+read-only report on a running candidate with:
+
+```sh
+.venv/bin/python tools/fm1_install.py --info --diagnostics
+```
+
+Candidate folders include the GPL/MPL notices and record each physical chip's
+verification as pending. Preparing a candidate does not flash, publish or replace
+a bootloader.

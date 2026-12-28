@@ -40,6 +40,8 @@ OPTIONAL = {"digital_render": 12, "digital_render_legacy": 333, "digital_render_
 if os.environ.get("FELUCCA_SAMPLER_ONLY") == "1":
     FUNCS = FUNCS[FUNCS.index("slice_render"):]
     FUNCS.insert(0, "sample_render")
+    # The sampler has no master punch controls; retain the solo ramp check.
+    FUNCS = [n for n in FUNCS if n not in {"perf_pre", "perf_block", "perf_master", "perf_flanger", "perf_phaser", "perf_throw"}]
     if os.environ.get("FELUCCA_KO_SCRATCH") != "0":
         FUNCS.extend(["ko_scratch_render", "ko_scratch_read"])
 TOL = 0.10                      # exact (no noise): small edits pass, a grown render loop does not
@@ -72,6 +74,25 @@ def functions(path):
     return out
 
 
+def spans(heads):
+    """Join overlapping loop entries; containment remains genuine nesting.
+    After Felucca 7fe8937 (Hügelton Instruments, GPL-3.0-only).
+    """
+    out = []
+    for h,e in sorted(heads.items()):
+        i = 0
+        while i < len(out):
+            h0,e0 = out[i]
+            if h0 < h <= e0 < e or h < h0 <= e < e0:
+                del out[i]
+                h,e = min(h,h0),max(e,e0)
+                i = 0
+            else:
+                i += 1
+        out.append((h,e))
+    return out
+
+
 def cost(insns):
     """loops: one span per loop head (the farthest backward branch to it); an instruction inside d
     spans weighs NEST ** (d - 1) (an inner loop runs several times per pass of the outer one)"""
@@ -82,10 +103,11 @@ def cost(insns):
         if m and lo <= int(m.group(1), 16) < a:
             h = int(m.group(1), 16)
             heads[h] = max(heads.get(h, a), a)
+    loops = spans(heads)
     n = divs = calls = 0
     w = 0
     for a, t in insns:
-        d = min(sum(1 for h, e in heads.items() if h <= a <= e), MAXD)
+        d = min(sum(1 for h, e in loops if h <= a <= e), MAXD)
         if not d:
             continue
         k = NEST ** (d - 1)
@@ -100,8 +122,8 @@ def cost(insns):
 
 def main():
     if not os.path.exists(dis):
-        print(f"target: skip ({dis} missing: run ./build.sh)")
-        return 0
+        print(f"target: FAIL ({dis} missing: run ./build.sh)")
+        return 1
     if os.environ.get("FELUCCA_KO_SCRATCH") == "0":
         text = open(dis).read()
         if re.search(r"^ko_scratch_(?:render|read):", text, re.M):
@@ -132,9 +154,12 @@ def main():
     for n, r in res.items():
         b = base.get(n, OPTIONAL.get(n))
         state = "no budget (BUDGET_UPDATE=1 adds it)" if b is None else "ok"
+        if b is None and not os.environ.get("BUDGET_UPDATE"):
+            state = "NO BUDGET: cannot validate target cost"
+            fail += 1
         if b is not None and not os.environ.get("BUDGET_UPDATE"):
             if r["cost"] > b * (1 + TOL):
-                state = f"OVER BUDGET (+{(r['cost'] / b - 1) * 100:.0f} %, limit +{TOL * 100:.0f} %)"
+                state = f"OVER BUDGET (cost {r['cost']} vs {b}, limit +{TOL * 100:.0f} %)"
                 fail += 1
             elif r["cost"] < b * (1 - TOL):
                 state = f"note: {(r['cost'] / b - 1) * 100:.0f} % (BUDGET_UPDATE=1 to keep it)"

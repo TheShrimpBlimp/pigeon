@@ -52,13 +52,14 @@ const server = http.createServer(async (req, res) => {
   }
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const browser = await chromium.launch({ headless: true }),
+const browser = await chromium.launch({headless:true,executablePath:process.env.PIGEON_CHROMIUM}),
   context = await browser.newContext({ acceptDownloads: true }),
   page = await context.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("dialog", (d) => d.accept());
 try {
+  await page.addInitScript(()=>addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='[role=tabpanel][hidden]{display:block!important}.action-bar,.workspace-tabs{position:static!important}';document.head.append(s);}));   // every page shown: test-layout-browser.mjs covers the pages
   await page.goto(`http://127.0.0.1:${server.address().port}/pigeon/`);
   await page.waitForFunction(
     () => document.getElementById("offline").textContent === "Offline ready",

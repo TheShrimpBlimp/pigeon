@@ -21,12 +21,9 @@
 #define ENG_MEM_PARTS (FELUCCA_SAMPLER_ONLY ? SAMPLER_PARTS : NPART)
 typedef union {uint64_t align;uint8_t b[ENG_MEM_PART];} eng_mem_t;
 #if FELUCCA_SAMPLER_ONLY
-/* MP3 and crossfade caches belong only to song tracks. Retain reverse windows
- * for a legacy SLICE kit, although the normal kit uses memory-free SAMPLE. */
-#define ENG_KIT_MEM 1024u
+/* Only song tracks use a SLICE workspace; the PIGEON kit is SAMPLE-only. */
 static eng_mem_t eng_mem[1u+FELUCCA_KO_DUAL] __attribute__((section(".pool")));
-static union {uint64_t align;uint8_t b[ENG_KIT_MEM];} eng_kit_mem __attribute__((section(".pool")));
-static void *eng_mem_ptr(uint32_t p){return p>=ENG_MEM_PARTS?0:p==1?eng_kit_mem.b:eng_mem[p==2].b;}
+static void *eng_mem_ptr(uint32_t p){return p>=ENG_MEM_PARTS || p==1?0:eng_mem[p==2].b;}
 #define ENG_MEM(p) eng_mem_ptr(p)
 #else
 static eng_mem_t eng_mem[ENG_MEM_PARTS] __attribute__((section(".pool")));
@@ -116,8 +113,7 @@ static void eng_mem_claim(const track_t *t)
     e = eng_idx(t->engine);
     n = ENGINES[e]->mem;
 #if FELUCCA_SAMPLER_ONLY
-    /* SLICE advertises full song caches, but the kit only owns reverse windows. */
-    if(p==1 && n>ENG_KIT_MEM)n=ENG_KIT_MEM;
+    if(!ENG_MEM(p))return; /* drum kit and reserved track own no song cache */
 #endif
     if (!n || eng_mem_owner[p] == e + 1u)
         return;

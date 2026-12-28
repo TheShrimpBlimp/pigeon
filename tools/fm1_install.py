@@ -36,7 +36,7 @@ LOADER_MARK = b"FELUCCA-LOADER-1"
 # the unmodified official FM-1 V15 (FM-1.fwsc from M-VAVE): returning to it is allowed without --force,
 # as the web installer's "Return to official V15" (web/fm1pkg.js validateStockPackage)
 STOCK_V15_SHA256 = "db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a"
-PORT_RE = re.compile(r"fm-1|felucca|pigeon|ota|composite|sinco|usb-midi", re.I)   # never probe other gear
+PORT_RE = re.compile(r"fm-1|felucca|pigeon|melodee|choralroot|ota|composite|sinco|usb-midi", re.I)   # never probe other gear
 
 # seconds; the tests shorten them
 DELAY = {"open": 0.3, "start": 2.0, "reply": 0.01, "loader": 3.0, "reboot": 3.0, "retry": 1.0,
@@ -100,8 +100,9 @@ def parse_request(pkt):
 
 
 class Identity:
-    def __init__(self, text, model, version):
+    def __init__(self, text, model, version, flash_id=0):
         self.text, self.model, self.version = text, model, version
+        self.flash_id = flash_id
 
     @property
     def loader(self):
@@ -119,9 +120,13 @@ def parse_identity(pkt):
     d = unpack7(pkt[1:-1])
     if len(d) != 34 or d[:3] != b"\x00\x59\x11":
         return None
-    txt = printable(d[6:33].rstrip(b"\0"))
+    # Retain older stock-compatible identity frames with zero length/check byte.
+    legacy = d[3:6] == bytes(3) and d[33] == 0
+    if not legacy and (d[3:6] != bytes([27,0,0]) or (~sum(d[6:33]) & 255) != d[33]):
+        return None
+    txt = printable(d[6:33].split(b"\0",1)[0])
     m = re.fullmatch(r"([^_]+)_(\d+)", txt)
-    return Identity(txt, m[1], int(m[2])) if m else None
+    return Identity(txt, m[1], int(m[2]), int.from_bytes(d[30:33],"big")) if m else None
 
 
 # --------------------------------------------------------------- package ---
@@ -189,7 +194,8 @@ def classify_firmware(identity, info):
 
 def refusal_text(name):
     return (f"Installing over {name} is not supported: {REFUSE_REASON} "
-            f"Return to the official V15 firmware with the installer you used for {name} first, then install PIGEON. "
+            "Use TransitFM1 as the intermediate firmware: https://quixotic7.github.io/TransitFM1/ . "
+            "Follow its supported-source instructions; if refused, follow its documented alternative route. "
             f'If an FM-1 is already dark (black screen, a "WL82 UBOOT1.00" USB disk): {RECOVERY_URL}')
 
 
@@ -205,6 +211,28 @@ def firmware_info(link):
             break
         if len(p) >= 30 and p[:5] == bytes([240,125,70,76,1]) and p[-1] == 247:
             return printable(p[5:29].split(b"\0",1)[0]).strip()
+    return None
+
+
+def hardware_info(link):
+    """Read-only PIGEON command 111; only call after identifying PIGEON."""
+    link.drain()
+    if not link.send(bytes([240,125,70,76,111,247])):
+        return None
+    end = time.monotonic() + 1.2
+    while (left := end - time.monotonic()) > 0:
+        pkt = link.read(left)
+        if pkt is None:
+            break
+        if len(pkt) != 82 or pkt[:6] != bytes([240,125,70,76,111,1]) or pkt[-1] != 247:
+            continue
+        payload = pkt[6:-1]
+        if any(b > 127 for b in payload) or any(payload[i] > 15 for i in range(4,len(payload),5)):
+            continue
+        v = [sum(payload[i+j] << (7*j) for j in range(5)) for i in range(0,75,5)]
+        return dict(zip(("flash_id","power_status","clock_source","pll_multiplier_register","clock_dividers",
+                         "rails_before","rails_after","p33_reset","reset_source","p33_timeouts",
+                         "late_erases","late_programs","last_crash_pc","last_crash_debug","cpu1_control"),v))
     return None
 
 
@@ -302,6 +330,17 @@ def handshake(link, tries=3):
                 break
             ident = parse_identity(p)
             if ident:
+                if not ident.loader and re.fullmatch(r"[^_]+_\d{3}", ident.text):
+                    full_query = b"\xF0" + pack7(bytes([0,0x59,0x11,1,0,0,1,0xFE])) + b"\xF7"
+                    if link.send(full_query):
+                        full_end = time.monotonic() + min(DELAY["hs"],0.6)
+                        while (left := full_end - time.monotonic()) > 0:
+                            pkt = link.read(left)
+                            if pkt is None:
+                                break
+                            full = parse_identity(pkt)
+                            if full and full.model == ident.model and full.text.startswith(ident.text):
+                                return full
                 return ident
     return None
 
@@ -346,9 +385,9 @@ class Updater:
             time.sleep(DELAY["retry"])
         return None
 
-    def serve(self, link, image, finish, idle, progress):
+    def serve(self, link, image, finish, idle, progress, device_progress=None):
         """answer read requests until the device asks for `finish`; -> (served, finished, lost)"""
-        served, last = 0, time.monotonic()
+        served, last, device_percent = 0, time.monotonic(), -1
         while True:
             pkt = link.read(DELAY["poll"])
             if pkt is None:
@@ -356,6 +395,16 @@ class Updater:
                     return served, False, True
                 if time.monotonic() - last > idle:
                     return served, False, False
+                continue
+            d = unpack7(pkt[1:-1]) if len(pkt)>2 and pkt[0]==240 and pkt[-1]==247 else b""
+            if len(d)==11 and d[:6]==bytes([0,89,0x32,4,0,0]) and (~sum(d[6:10])&255)==d[10]:
+                done,total=int.from_bytes(d[6:8],"little"),int.from_bytes(d[8:10],"little")
+                if total and done<=total:
+                    last=time.monotonic()
+                    percent=done*100//total
+                    if percent>device_percent:
+                        device_percent=percent
+                        if device_progress:device_progress(percent)
                 continue
             r = parse_request(pkt)
             if not r:
@@ -373,7 +422,8 @@ class Updater:
             if not link.send(response(addr, image[addr:addr + n], fl)):
                 return served, False, True
             served += 1
-            progress(served, addr + n)
+            if device_percent < 0:
+                progress(served, addr + n)
 
     def check(self, dev, image, step):
         """step 1: the running firmware checks the package and starts the loader"""
@@ -386,7 +436,8 @@ class Updater:
         if not finished:
             raise InstallError("lost" if lost else "stopped",
                                f"the FM-1 {'was disconnected' if lost else 'stopped answering'} after "
-                               f"{served} requests; nothing was written")
+                               f"{served} requests; application installation was not confirmed. "
+                               "Update staging may have changed. Reconnect and check the device before retrying.")
         step("loader")
         time.sleep(DELAY["loader"])
         ota = self.wait_for(lambda i: i.loader, DELAY["wait_loader"])
@@ -401,7 +452,8 @@ class Updater:
         ota.link.send(UPGRADE)
         time.sleep(DELAY["start"])
         served, finished, lost = self.serve(ota.link, image, FINISH_WRITE, DELAY["idle_write"],
-                                            lambda k, end: step("write", min(99, end * 100 // len(image))))
+                                            lambda k, end: step("write", min(99, end * 100 // len(image))),
+                                            lambda percent: step("device-progress",percent))
         ota.link.close()
         if not finished:
             raise InstallError("lost" if lost else "stopped",
@@ -427,6 +479,9 @@ class Updater:
         if model_of(dev.id.text) != model_of(product):
             dev.link.close()
             raise InstallError("model", f"the device is {dev.id.text}, the package is for {product}")
+        if dev.id.flash_id and dev.id.flash_id not in (0x856014,0xB36014):
+            dev.link.close()
+            raise InstallError("unsafe",f"Unknown flash chip 0x{dev.id.flash_id:06X}; no update started.")
         if not dev.id.loader and not returning_stock:
             info = firmware_info(dev.link) if dev.id.version >= 900 else None
             verdict, _, name = classify_firmware(dev.id.text, info)
@@ -448,6 +503,8 @@ def load_package(path, force):
     product = product_of(raw)
     if not re.fullmatch(r"[^_]+_\d+", product):
         raise InstallError("badpkg", f"{path}: not an FM-1 package (identity {product!r})")
+    if product == "FM-1_016":
+        raise InstallError("badpkg","V16 uses a different boot-area layout. This PIGEON app-only updater cannot install it; use M-VAVE's updater or M-Flasher's documented route. Keep a whole-device backup.")
     official = hashlib.sha256(raw).hexdigest() == STOCK_V15_SHA256
     if LOADER_MARK not in raw and not official and not force:
         raise InstallError("badpkg", f"{path}: no Felucca update loader in this package; only Felucca's own "
@@ -468,7 +525,9 @@ class Progress:
         self.out, self.line = out, False
 
     def __call__(self, k, a=None):
-        if k == "check":
+        if k == "device-progress":
+            self.put(f"device write verified {a:3d}% — waiting for restart to finish")
+        elif k == "check":
             self.put(f"checking the package ({a} reads)")
         elif k == "write":
             self.put(f"writing {a:3d}%")
@@ -494,9 +553,20 @@ def run(a, backend, out, ask):
         dev = up.find()
         if not dev:
             raise not_found(up)
+        diagnostics = None
+        if a.diagnostics and not dev.id.loader:
+            version = firmware_info(dev.link)
+            if version and re.match(r"pigeon\b",version,re.I):
+                diagnostics = hardware_info(dev.link)
         dev.link.close()
         mode = "update loader (update not finished)" if dev.id.loader else "running"
         print(f"{dev.id.text}  [{mode}]  port: {dev.name}", file=out)
+        if dev.id.flash_id:
+            print(f"flash chip: 0x{dev.id.flash_id:06X}",file=out)
+        if a.diagnostics:
+            import json
+            print(json.dumps(diagnostics,indent=2) if diagnostics else
+                  "Hardware report unavailable (requires current PIGEON firmware).",file=out)
         return 0
     product, image, official = load_package(a.package, a.force)
     print(f"package: {product}  ({a.package})", file=out)
@@ -529,10 +599,13 @@ def main(argv=None, backend=None, out=sys.stdout, ask=ask_tty):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("package", nargs="?", help="Felucca package (.fwsc)")
     ap.add_argument("--info", action="store_true", help="print the identity of the connected FM-1")
+    ap.add_argument("--diagnostics", action="store_true", help="read PIGEON hardware diagnostics with --info (no writes)")
     ap.add_argument("--port", metavar="NAME", help="MIDI port to use (part of its name)")
     ap.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     ap.add_argument("--force", action="store_true", help="override package marker or unsupported source-firmware checks (risk of an unbootable FM1)")
     a = ap.parse_args(argv)
+    if a.diagnostics and not a.info:
+        ap.error("--diagnostics requires --info")
     if bool(a.info) == bool(a.package):
         ap.error("give a PACKAGE.fwsc or --info")
     try:

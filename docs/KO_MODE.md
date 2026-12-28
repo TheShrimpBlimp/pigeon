@@ -71,9 +71,9 @@ the same song, not audio between songs. Applying bank edits does not send USB da
 - In the emulator, **Load bank / session** accepts `.kob` or `.pigeon`. Sessions
   also restore patterns and supported settings. Unlimited browser storage can
   exceed hardware capacity; reduce the bank before moving it to an FM1.
-- **Connect / back up** opens FM1 ports, readback and backup actions. Connect
-  matching MIDI input/output ports, then **Send bank to FM1** and review the
-  replacement. Keep USB connected until readback verification finishes.
+- **Connect FM1**, **Save bank** and **Send to FM1** are at the bottom of the window
+  on every page. Connect, then send and review the replacement. The FM1 page has
+  the MIDI ports, readback and backups. Keep USB connected until readback verification finishes.
 
 Back up the existing device separately before replacement. Sending a bank
 replaces samples and chop settings; it does not install firmware or restore

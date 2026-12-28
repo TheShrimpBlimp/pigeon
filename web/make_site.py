@@ -43,6 +43,14 @@ def product_of(raw):
     return "".join(chr((m - i - 1) & 0xFF) for i in range(BLOCKS) if (m := raw[i * BLK + KEEP]) != 0x7D)
 
 
+def installer_release_status(version, digest):
+    # Hardware acceptance belongs to the exact released bytes, not the label.
+    verified_beta = version == "0.5.0-beta.1" and digest == "a6cbb4fbd80baa38eb99400bb4bef5ddd5d4167024a8342189a07bc6b8861bed"
+    return ("THE FINAL BETA — PIGEON 0.5. Software checks passed; hardware checklist completed by the maintainer."
+            if verified_beta else
+            f"PIGEON {version}. Hardware validation is not established by this installer; check the acceptance record for this exact package.")
+
+
 def main(pkg, version, out):
     pkg, out = Path(pkg), Path(out)
     worker_root=None
@@ -63,10 +71,9 @@ def main(pkg, version, out):
         strip_module((HERE / "fm1ota.js").read_text(encoding="utf-8")) + "\n" + \
         strip_module((HERE / "fm1backup.js").read_text(encoding="utf-8"))
     name = f"pigeon-{re.sub(r'[^A-Za-z0-9.-]', '-', version)}.fwsc"
-    release_status = ("THE FINAL BETA — PIGEON 0.5. Software checks passed; hardware checklist completed by the maintainer."
-                      if version.startswith("0.5") and any(tag in version for tag in ("dev", "beta", "rc"))
-                      else f"PIGEON {version}. See the matching release notes for hardware validation and compatibility.")
-    meta = json.dumps({"version": version, "product": product, "pkg": "../../firmware/" + name, "sha256": hashlib.sha256(raw).hexdigest(), "releaseStatus": "PIGEON v0.4. Verified on physical FM1 hardware. Back up a complete session before updating; v0.3.1 cannot read v0.4 projects." if version == "0.4" else release_status if "beta" in version else ("PIGEON v0.3.1. Installation, reboot, sample and session preservation verified on physical FM1; new control checks pending." if version == "0.3.1" else "PIGEON v0.3. Tested on physical M-VAVE FM1 hardware." if version == "0.3" else release_status)})
+    digest = hashlib.sha256(raw).hexdigest()
+    release_status = installer_release_status(version, digest)
+    meta = json.dumps({"version": version, "product": product, "pkg": "../../firmware/" + name, "sha256": digest, "releaseStatus": release_status})
     for mark in ("/*LIB*/", "/*META*/"):
         if html.count(mark) != 1:
             raise SystemExit(f"index_pkg.html must contain {mark} once; update make_site.py")

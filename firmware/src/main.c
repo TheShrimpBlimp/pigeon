@@ -103,7 +103,9 @@ static void felucca_init(void)
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;
     undo_depth++;                             /* (no undo copy of the power-on loads) */
+#if !FELUCCA_SAMPLER_ONLY
     fm6_init();                               /* every track's FM6 patch: the init voice */
+#endif
     for (i = 0; i < NTRK; i++) {
         track_t *t = &trk[i];
         track_defaults(t);
@@ -205,6 +207,13 @@ static void fm1_main(void)
         ko_pcm_poll();
 #endif
     }
+#if FELUCCA_FLASH && FELUCCA_SAMPLER_ONLY && !defined(FELUCCA_WEB)
+    {
+        fm1_power_boot_complete();
+        if (fm1_power_status == FM1_POWER_FAILED) ui_message("POWER SETUP FAILED");
+        else if (fm1_power_status == FM1_POWER_SKIPPED) ui_message("SAFE START: POWER SETUP SKIPPED");
+    }
+#endif
     kb_boot_hold = 0;
     lcd_fill(0, 0, 240, 240, T_BG);
     scrn.idle = fm1_ms;                        /* (MENU > SCREEN OFF: from here) */
@@ -341,6 +350,7 @@ static void fm1_main(void)
 void fm1_cstart(void)
 {
     uint32_t *s, *d, p3, src, wdt;
+    fm1_cpu1_stop(); /* no stale worker from a warm reset may access XIP */
     fm1_time_init();
     fm1_reset_reason();
     p3 = fm1_boot.p3_rst;
@@ -374,6 +384,9 @@ void fm1_cstart(void)
     fm1_boot.p3_rst = (uint8_t)p3;
     fm1_boot.rst_src = src;
     fm1_boot.wdt_con = (uint8_t)wdt;
+#if FELUCCA_FLASH && FELUCCA_SAMPLER_ONLY && !defined(FELUCCA_WEB)
+    pigeon_hardware_boot();
+#endif
     fm1_main();
     for (;;)
         ;

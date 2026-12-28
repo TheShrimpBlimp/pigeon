@@ -1,0 +1,65 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     PIGEON beta test page. web/make_beta.py fills it in and adds the script of pigeon-installer.html. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow, noarchive"><title>PIGEON {{TITLE}} · test build</title><style>
+@font-face{font-family:Little;src:url('../webapp/pigeon/fonts/LittleCharacterRegular.ttf')}*{box-sizing:border-box}body{margin:0;background:#11150f;color:#edf1e8;font:15px/1.6 Little,monospace;letter-spacing:.025em}main{max-width:680px;margin:auto;padding:30px 24px 60px}a{color:#b9ef77}h1{font-size:36px;font-weight:400;line-height:1.2;margin:0 0 10px}h2{font-size:22px;font-weight:400;color:#b9ef77;margin:36px 0 8px}h3{font-size:16px;font-weight:400;color:#b9ef77;margin:20px 0 2px}p{margin:8px 0}ul{margin:8px 0;padding-left:22px}b{font-weight:400;color:#b9ef77}.muted,pre{color:#abb5a3;font-size:13px}button{font:15px Little,monospace;letter-spacing:.025em;background:#b9ef77;border:0;color:#17220d;padding:12px 20px;margin:8px 0;cursor:pointer}button:disabled{opacity:.4;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid white;outline-offset:4px}label{display:flex;gap:12px;margin:12px 0}input{flex:none}progress{display:block;width:100%;accent-color:#b9ef77}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-family:monospace}#clears{border-left:3px solid #e0b45c;padding-left:12px}
+</style></head><body><main>
+<h1>PIGEON {{TITLE}}</h1>
+<p>Test build. <strong>Not tried on a real FM1 yet</strong>, and not a public release. Please do not share this page.</p>
+
+<h2>Install</h2>
+<ul>
+<li>Save a full recovery archive with the <a href="webapp/pigeon/" target="_top">beta sample tool</a>.</li>
+<li>Coming from other custom firmware? Go through <a href="https://quixotic7.github.io/TransitFM1/" target="_blank" rel="noopener noreferrer">TransitFM1</a> first.</li>
+<li>Use desktop Chrome or Edge, a charged FM1 and a direct USB cable. Close other MIDI apps.</li>
+</ul>
+<p id="package-status" role="status">Checking the package…</p>
+<label><input type="checkbox" id="backup"> <span>I have saved what I need, or there is nothing to keep.</span></label>
+<p id="clears" role="alert" hidden>This FM1 is in m-bootloader’s MIDI mode. Installing from it erases part of the sample bank. To keep your samples, restart into PIGEON, save an archive and update from there. Tick the box again to continue.</p>
+<button id="connect" disabled>Connect FM1</button> <button id="go" disabled>Install</button>
+<p id="device-status" role="status">Not connected</p>
+<progress id="bar" max="100" value="0" aria-label="Firmware update progress"></progress>
+<p id="status" role="status" aria-live="polite">Keep the FM1 connected until it restarts.</p>
+<details class="muted"><summary>Transfer details</summary><p id="release-status"></p><pre id="log"></pre></details>
+<p class="muted">If an update is interrupted, switch on, reconnect and install again. If the FM1 does not start normally, hold OCT- alone at power-on. The very first PIGEON install has a short moment without this protection.</p>
+<p class="muted">To go back, install the <a href="../webapp/installer/" target="_top">public release</a> and restore your archive.</p>
+
+<h2>What’s new in 1.0: try it</h2>
+<p class="muted">Load a song and some drums with the <a href="webapp/pigeon/" target="_top">beta sample tool</a>, or keep what you have.</p>
+
+<h3>1. Shape a chop</h3>
+<p>On the waveform, play a chop. Turn <b>SELECT</b> to choose what <b>K1</b> changes: start, semitones, cents, direction, gain, crossfade, pan or playback point.</p>
+<h3>2. Set the tempo</h3>
+<p>Hold <b>GLO</b> and turn <b>SELECT</b>. This works on every page.</p>
+<h3>3. Chop by tapping</h3>
+<p>Press <b>EDIT</b>, then <b>LFO</b>. Play a chop and tap <b>EDIT</b> wherever you want a cut.</p>
+<h3>4. Add effects</h3>
+<p>Press <b>FX</b>, then turn <b>SELECT</b> through the three pages. On the last one, turn the filter left for low-pass or right for high-pass. <b>EDIT</b> resets the page.</p>
+<h3>5. Record, and undo one pass</h3>
+<p>Press <b>SEQ</b>, <b>REC</b>, then <b>PLAY</b>, and play some chops. Let it loop and add more. Hold <b>SAVE</b> to take away only the last pass.</p>
+<h3>6. Stretch a note</h3>
+<p>On the sequence page hold <b>SEL</b>. The white keys are now the steps. Hold a step with a note and press a later one.</p>
+<h3>7. Write steps while it plays</h3>
+<p>Press <b>SEL + REC</b>. The keys now write to the chosen step. Move with <b>K3</b>. Press <b>SEL + REC</b> again to stop.</p>
+<h3>8. Loop a drum pad</h3>
+<p>On the drum track press <b>ENV</b>, tap a pad and turn <b>K3</b> left past FULL to LOOP. The pad repeats while you hold it. Put your kick on the first pad: it is the last one to be cut off.</p>
+<h3>9. Sample over USB for longer</h3>
+<p>On a song press <b>EDIT</b>, then <b>FX</b>. <b>EDIT</b> switches between 22K and 11K, which fits twice the time. <b>K4</b> sets how loud you hear the input. <b>ENV</b> records.</p>
+<h3>10. Keep what you just played</h3>
+<p>From the sequence page press <b>LFO</b>, <b>LFO</b>, <b>FX</b>. Stop playback, pick 1 to 4 bars with <b>K1</b>, and press <b>ENV</b> twice.</p>
+<h3>11. Play a song live</h3>
+<p>Press <b>SEL</b>, <b>SEL</b>, <b>ENV</b>, <b>FX</b>. <b>K2 to K4</b> mute the tracks and the pads launch sections. <b>REC</b> records it as an arrangement; stop and press <b>SEL</b> twice to keep it.</p>
+<h3>12. Stop everything</h3>
+<p>Hold <b>PLAY</b> for a second. <b>GLO + PLAY</b> starts again from the top.</p>
+
+<h2>Know before you test</h2>
+<ul>
+<li>Use the beta sample tool for this build. The public one removes chop pan and refuses looping pads.</li>
+<li>The beta sample tool has its own library. To bring something over, save it as a file in the public tool and open it here.</li>
+<li>Some stretched notes round: 5 steps become 6, for example.</li>
+<li>The newer 0xB36014 flash chip is untested. Your chip is shown after you connect.</li>
+</ul>
+<p class="muted"><a href="PIGEON_CONTROLS.md">All controls</a> · <a id="firmware-download" download>Package</a> · <a href="firmware/pigeon-source-{{VERSION}}.tar.gz" download>Source</a> · <a href="firmware/LICENSING.md">Licences and credits</a> (GPL-3.0-only)</p>
+</main>
+{{SCRIPT}}
+</body></html>

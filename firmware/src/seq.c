@@ -109,10 +109,16 @@ static uint32_t scale_mask(const track_t *t)
 /* note n moved down onto the track's scale (ROOT, SCALE): QNT SNAP's keys and QNT SEQ's sequenced notes */
 static int32_t scale_snap(const track_t *t, int32_t n)
 {
+#if FELUCCA_SAMPLER_ONLY
+    (void)t;return n;
+#else
+
     uint32_t mask = scale_mask(t), guard = 12;
     while (guard-- && !((mask >> (uint32_t)((n - t->p[P_ROOT] + 120) % 12)) & 1u))
         n--;
     return n;
+
+#endif
 }
 
 enum { QN_OFF, QN_SNAP, QN_WHITE, QN_SEQ };      /* P_QUANT */
@@ -128,6 +134,10 @@ static int32_t kb_engine(const track_t *t, uint32_t k)
  * (kb_map) and the arp's latched keys (arp_list, #191: as the keys play now, the octave they were pressed in) */
 static uint32_t kb_pitch(const track_t *t, uint32_t k, int32_t oct)
 {
+#if FELUCCA_SAMPLER_ONLY
+    return (uint32_t)clamp(53+(int32_t)k+12*oct+t->p[P_TRANS],0,127);
+#else
+
     static const int8_t DEGREE[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
     int32_t n = 53 + (int32_t)k;
     if (t->p[P_QUANT] == QN_SNAP || t->p[P_QUANT] == QN_SEQ)   /* SNAP (and SEQ): every key, rounded down */
@@ -157,6 +167,8 @@ static uint32_t kb_pitch(const track_t *t, uint32_t k, int32_t oct)
         n = 60 + t->p[P_ROOT] + 12 * wo + (int32_t)i;
     }
     return (uint32_t)clamp(n + 12 * oct + t->p[P_TRANS], 0, 127);
+
+#endif
 }
 
 static uint32_t kb_map(const track_t *t, uint32_t k)
@@ -170,6 +182,10 @@ static uint32_t kb_map(const track_t *t, uint32_t k)
 /* ------------------------------------------------------------- arp --- */
 static void arp_add(track_t *t, uint32_t note)
 {
+#if FELUCCA_SAMPLER_ONLY
+    (void)t;(void)note;
+#else
+
     uint32_t i, k = in_key - 1u;
     if (t->p[P_AHOLD] && t->arp_phys == 0u)
         t->nheld = 0;                               /* new chord replaces the latched one */
@@ -191,10 +207,16 @@ static void arp_add(track_t *t, uint32_t note)
         t->arp_pos = 0xFFFFFFF;                     /* fire on this block */
         t->arp_idx = 0xFFFFFFFFu;
     }
+
+#endif
 }
 
 static void arp_remove(track_t *t, uint32_t note)
 {
+#if FELUCCA_SAMPLER_ONLY
+    (void)t;(void)note;
+#else
+
     uint32_t i, k = 0;
     uint8_t *hk = held_key[trk_index(t)];
     int8_t *dt = held_dt[trk_index(t)];
@@ -209,6 +231,8 @@ static void arp_remove(track_t *t, uint32_t note)
             t->held[k++] = t->held[i];
         }
     t->nheld = (uint8_t)k;
+
+#endif
 }
 
 #define ND_NONE 0u                      /* track_t nd_late / nd_early: nothing latched (seq_tick; else its seq_pos + 1) */
@@ -230,7 +254,13 @@ enum { AM_OFF, AM_UP, AM_DN, AM_UPDN, AM_RND, AM_ORD, AM_REPEAT, AM_DNUP, AM_UP8
 
 static void arp_forget(track_t *t)               /* (its notes ended otherwise: trk_all_off) */
 {
+#if FELUCCA_SAMPLER_ONLY
+    t->arp_note=0;memset(t->arp_ch,0,sizeof t->arp_ch);t->nheld=t->arp_phys=0;
+#else
+
     t->arp_note = t->arp_ch[0] = t->arp_ch[1] = t->arp_ch[2] = 0;
+
+#endif
 }
 
 /* CHORD's notes. Not inlined: they run once an arp step, and kept out of the audio ISR's loop over the tracks
@@ -268,20 +298,32 @@ static __attribute__((noinline)) void arp_chord(track_t *t, const uint32_t *list
 
 static void arp_silence(track_t *t)              /* the sounding arp note(s) end */
 {
+#if FELUCCA_SAMPLER_ONLY
+    arp_forget(t);
+#else
+
     if (t->arp_ch[0] | t->arp_ch[1] | t->arp_ch[2])
         arp_chord_off(t, 0);
     trk_note_off(t, t->arp_note);
     t->arp_note = 0;
+
+#endif
 }
 
 static void arp_off(track_t *t)                  /* the sounding arp note(s) end (a recorded one too) */
 {
+#if FELUCCA_SAMPLER_ONLY
+    arp_forget(t);
+#else
+
     if (t->arp_ch[0] | t->arp_ch[1] | t->arp_ch[2])
         arp_chord_off(t, rec_on(t));
     trk_note_off(t, t->arp_note);
     if (rec_on(t))
         rec_release(t, t->arp_note);
     t->arp_note = 0;
+
+#endif
 }
 
 /* the place in the note list (len notes) the step arp_idx plays (not inlined, as arp_chord); UP+8 adds its note */
@@ -423,6 +465,10 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
 
 static void arp_step(track_t *t, uint32_t n, uint32_t gate_n)
 {
+#if FELUCCA_SAMPLER_ONLY
+    (void)t;(void)n;(void)gate_n;
+#else
+
     uint32_t period;
     int32_t sw;
     if (t->arp_note) {
@@ -443,6 +489,8 @@ static void arp_step(track_t *t, uint32_t n, uint32_t gate_n)
         return;
     t->arp_pos = 0;
     arp_fire(t, period);
+
+#endif
 }
 
 static void arp_tick(track_t *t, uint32_t n) { arp_step(t, n, n); }
@@ -621,7 +669,7 @@ static void rec_release(track_t *t, uint32_t note)
 static __attribute__((noinline)) void cin_keep(track_t *t, uint32_t note, uint32_t vel)
 {
     uint32_t i = trk_index(t), k;
-    if (cin_left != 1u || cin_pos < click_beat_len() / 2u || !((song.rec >> i) & 1u) || t->p[P_AMODE])
+    if (cin_left != 1u || cin_pos < click_beat_len() / 2u || !((song.rec >> i) & 1u) || (!FELUCCA_SAMPLER_ONLY && t->p[P_AMODE]))
         return;
     for (k = 0; k < cin_n[i] && cin_note[i][k] != note; k++)
         ;
@@ -744,10 +792,13 @@ static __attribute__((noinline)) void ko_entry_release(track_t *t,uint32_t note)
     ko_entry[part].active=0;
 }
 #endif
+#if FELUCCA_SAMPLER_ONLY
+#include "ko_capture.c"
+#endif
 static void input_on(track_t *t, uint32_t note, uint32_t vel)
 {
 #if FELUCCA_KO
-    if(ko_song(t) && ko_scratch[ko_queue_id(t)].on) {
+    if(FELUCCA_KO_SCRATCH && ko_song(t) && ko_scratch[ko_queue_id(t)].on) {
         for(uint32_t i=0;i<NVOICE;i++)t->v[i].active=0;
         trk_note_on(t,note,vel);return;
     }
@@ -770,12 +821,15 @@ static void input_on(track_t *t, uint32_t note, uint32_t vel)
         t->seq_active=1;
     }
 #endif
+#if FELUCCA_SAMPLER_ONLY
+    ko_capture_on(t,note,vel);
+#endif
     last_note = (uint8_t)note;
     if (cin_left)
         cin_keep(t, note, vel);
-    if (rec_on(t) && !t->p[P_AMODE])               /* (ARP on: arp_tick records its notes) */
+    if (rec_on(t) && (FELUCCA_SAMPLER_ONLY || !t->p[P_AMODE]))               /* (ARP on: arp_tick records its notes) */
         rec_note(t, note, vel);
-    if (t->p[P_AMODE])
+    if (!FELUCCA_SAMPLER_ONLY && t->p[P_AMODE])
         arp_add(t, note);
     else
         trk_note_on(t, note, vel);
@@ -785,8 +839,11 @@ static int midi_note_held(const track_t *t, uint32_t note);
 static int midi_local_held(const track_t *t, uint32_t note);
 static void input_off(track_t *t, uint32_t note)
 {
+#if FELUCCA_SAMPLER_ONLY
+    ko_capture_off(t,note);
+#endif
 #if FELUCCA_KO
-    if(ko_song(t) && ko_scratch[ko_queue_id(t)].on)return;
+    if(FELUCCA_KO_SCRATCH && ko_song(t) && ko_scratch[ko_queue_id(t)].on)return;
     if(ko_song(t) && ko_queue[ko_queue_id(t)].on && !song.playing && !(song.rec&(1u<<(t-trk))))return;
 #endif
 #if FELUCCA_KO
@@ -1516,6 +1573,7 @@ static void ko_end_capture(track_t *t)
         if(v->active && matches && v->age!=ko_seq[p].baseline[i]) {
             ko_seq[p].age[i]=v->age;
             if(ko_song(t)) {v->s[4]=(v->s[4]|KO_V_NO_LOOP)&(int32_t)~KO_V_LATCH;v->gate=1;}
+            else if(ko_kit(t)) ko_pad_loop[i]=0;        /* SAMPLE END: once through, then the next step */
         }
     }
     ko_seq[p].pending=t->xf_on || t->xp_n;
@@ -1733,6 +1791,9 @@ static void events_block(uint32_t n)
         t->armp = t->p[P_AMODE];
         t->aholdp = t->p[P_AHOLD];
     }
+#if FELUCCA_SAMPLER_ONLY
+    ko_capture_tick(n);
+#endif
     keyboard_block();
     while (mi_r != mi_w) {                            /* USB-MIDI (and TRS) in */
         uint32_t at = mi_r % MQ, pkt = midi_in_q[at], status = (pkt >> 8) & 0xFFu;
@@ -1747,6 +1808,9 @@ static void events_block(uint32_t n)
                 else
                     midi_clock_transport(status, ms);
             }
+        } else if (status == 0xF2u) {
+            if (clock_mode == source)
+                midi_clock_locate(d1 | d2 << 7);
         } else
             midi_event(st, ch, d1, d2);
     }

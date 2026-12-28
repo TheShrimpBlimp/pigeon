@@ -399,6 +399,12 @@ static uint32_t motion_sound_loaded(track_t *t, uint32_t from, uint32_t to)
 /* One existing 3-byte lock per edited note: length index (0=track gate) and
  * signed sixteenth-of-a-step nudge. No project/step size increase. */
 static const uint8_t ko_note_lengths[]={0,1,2,3,4,6,8,12,16,24,32,64};
+/* The index of the stored length nearest to a count of steps (at least 1); a tie takes the longer. */
+static uint32_t ko_note_length_index(uint32_t steps) {
+    uint32_t li=1;
+    for(uint32_t q=2;q<12;q++)if((int32_t)ko_note_lengths[q]-(int32_t)steps<=(int32_t)steps-(int32_t)ko_note_lengths[li])li=q;
+    return li;
+}
 static uint8_t ko_note_selected[SAMPLER_PARTS];
 static uint32_t ko_note_data(const motion_store_t *m,const track_t *t,uint32_t step,uint32_t note) {
     if(!m || note>=4)return 0;

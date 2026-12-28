@@ -41,8 +41,13 @@ static uint8_t ko_pattern_sel, ko_copy_slot=255, ko_section, ko_pattern_mask;
 static volatile uint8_t ko_launch_ready, ko_launch_mode, ko_launch_pending=255;
 static volatile uint8_t ko_pattern_active=255, ko_pattern_commit=255;
 static uint32_t ko_bar_pos;
+static const char *ko_launch_name(void){
+ static const char *const names[]={"NEXT BAR","PATTERN END","NEXT BEAT","NOW"};
+ return names[chain_config.rsv[0]<4?chain_config.rsv[0]:0];
+}
+
 #if FELUCCA_SAMPLER_ONLY
-static volatile uint8_t ko_scene_pending __attribute__((section(".pool")));
+static volatile uint8_t ko_scene_pending __attribute__((section(".pool")))=255;
 static uint8_t ko_scene_mutes[3] __attribute__((section(".pool")));
 static uint8_t ko_scene_restore __attribute__((section(".pool")));
 #endif
@@ -58,6 +63,9 @@ static void seq_release(track_t *t);
 static void seq_stop(void);
 static uint32_t div_samples(uint32_t div);
 static uint32_t step_samples(const track_t *t, uint32_t period, uint32_t idx);
+#if FELUCCA_SAMPLER_ONLY
+#include "ko_live_runtime.c"
+#endif
 
 static chain_row_t chain_row_of(uint32_t slot, uint32_t repeat)   /* a section with all four tracks on one slot */
 {
@@ -142,6 +150,9 @@ static __attribute__((noinline)) void chain_apply(void)
 #if FELUCCA_SAMPLER_ONLY
         if(chain.config.rsv[1]==0x4Du){if(i<3)t->p[P_MUTE]=(r->slot[3]>>i)&1u;else s=CHAIN_SILENT;}
 #endif
+#if FELUCCA_SAMPLER_ONLY
+        if(ko_stage.continuous && s==chain.lane[i])continue;
+#endif
         chain.lane[i] = (uint8_t)(s < 4u ? s : CHAIN_SILENT);
         seq_release(t);
         motion_restore(t);
@@ -168,6 +179,11 @@ static void chain_start(void)
     ko_scene_pending=255;ko_scene_restore=chain.config.rsv[1]==0x4Du;
     if(ko_scene_restore)for(uint32_t k=0;k<3;k++)ko_scene_mutes[k]=(uint8_t)trk[k].p[P_MUTE];
 #endif
+#if FELUCCA_SAMPLER_ONLY
+    ko_stage.continuous=0;
+    if(!ko_stage.restore){for(uint32_t k=0;k<3;k++)ko_stage.saved[k]=(uint8_t)trk[k].p[P_MUTE];ko_stage.restore=1;}
+    if(ko_stage.record==2)ko_stage.record=1;
+#endif
     chain.rec = song.rec;
     song.rec = 0;
     for (i = 0; i < NTRK; i++) {
@@ -190,8 +206,10 @@ static void chain_stop(void)
     uint32_t i;
     chain.armed = 0;
 #if FELUCCA_SAMPLER_ONLY
-    ko_scene_pending=255;
+    ko_scene_pending=255;ko_stage.mutes=255;
+    if(ko_stage.record){ko_stage.record=0;ko_stage.ready=ko_stage.draft.count!=0;}
     if(ko_scene_restore){for(uint32_t k=0;k<3;k++)trk[k].p[P_MUTE]=ko_scene_mutes[k];ko_scene_restore=0;}
+    if(ko_stage.restore){for(uint32_t k=0;k<3;k++)trk[k].p[P_MUTE]=ko_stage.saved[k];ko_stage.restore=0;}
 #endif
 #if FELUCCA_KO
     if(ko_launch_mode && chain.running && ko_pattern_active<4) ko_pattern_commit=ko_pattern_active;
@@ -214,37 +232,82 @@ static void chain_tick(uint32_t n)
     const track_t *t = &trk[chain.clk % NTRK];
 #endif
     uint32_t length;
+#if FELUCCA_SAMPLER_ONLY
+    int live_boundary=song.playing?ko_live_boundary(t,n):0;
+#endif
 #if FELUCCA_KO
     if(ko_launch_ready && song.playing && (!chain.running || ko_launch_mode)) {
+#if !FELUCCA_SAMPLER_ONLY
         uint32_t bar=16u*div_samples(2);
+#endif
+#if !FELUCCA_SAMPLER_ONLY
         ko_bar_pos+=n;
+#endif
         int at_end=t->seq_idx+1u==(uint32_t)t->p[P_SLEN] && t->seq_pos+n>=step_samples(t,div_samples((uint32_t)t->p[P_SDIV]),t->seq_idx);
         if(ko_seq_end(t) && !chain.running)at_end=ko_end_boundary(t,n);
-        int boundary=chain_config.rsv[0]==1 ? at_end : ko_bar_pos>=bar;
+        int boundary=
+#if FELUCCA_SAMPLER_ONLY
+            live_boundary;
+#else
+            chain_config.rsv[0]==1 ? at_end : ko_bar_pos>=bar;
+#endif
         if(boundary) {
-            uint32_t carry=chain_config.rsv[0]==1 ? (ko_seq_end(t) && !chain.running?0:t->seq_pos+n-step_samples(t,div_samples((uint32_t)t->p[P_SDIV]),t->seq_idx)) : ko_bar_pos%bar;
+            uint32_t carry=
+#if FELUCCA_SAMPLER_ONLY
+                0;
+#else
+                chain_config.rsv[0]==1 ? (ko_seq_end(t) && !chain.running?0:t->seq_pos+n-step_samples(t,div_samples((uint32_t)t->p[P_SDIV]),t->seq_idx)) : ko_bar_pos%bar;
+#endif
+#if !FELUCCA_SAMPLER_ONLY
             ko_bar_pos=carry;
+#endif
+#if FELUCCA_SAMPLER_ONLY
+            if(ko_scene_pending<chain_config.count){
+                uint32_t row=ko_scene_pending;ko_scene_pending=ko_launch_pending=255;
+                chain.config=chain_config;ko_launch_mode=0;
+                if(!chain.running){uint32_t phase=ko_bar_pos;chain.armed=1;chain_start();ko_bar_pos=phase;}
+                chain.row=(uint8_t)row;chain.remaining=chain.config.row[row].repeat;
+                chain_apply();ko_live_apply_mutes();return;
+            }
+#endif
             uint32_t slot=ko_launch_pending;
             if(slot<4u) {
                 ko_launch_pending=255;ko_launch_mode=1;
                 chain.config.count=1;chain.config.row[0]=chain_row_of(slot,1);
-                if(!chain.running) { chain.armed=1;chain_start();ko_bar_pos=carry; }
+                if(!chain.running) {
+#if FELUCCA_SAMPLER_ONLY
+                    uint32_t phase=ko_bar_pos;chain.armed=1;chain_start();ko_bar_pos=phase;
+#else
+                    chain.armed=1;chain_start();ko_bar_pos=carry;
+#endif
+                }
                 else {chain.row=0;chain.remaining=1;chain_apply();}
                 ko_pattern_active=(uint8_t)slot;chain.carry=carry;
             }
         }
+#if FELUCCA_SAMPLER_ONLY
+        if(live_boundary)ko_live_apply_mutes();
+#endif
         if(ko_launch_mode) return; /* one pattern loops until another is launched */
     }
 #endif
 #if FELUCCA_SAMPLER_ONLY
-    if(chain.running && !ko_launch_mode){
-        uint32_t bar=16u*div_samples(2);ko_bar_pos+=n;
-        int at_end=t->seq_idx+1u==(uint32_t)t->p[P_SLEN] && t->seq_pos+n>=step_samples(t,div_samples(t->p[P_SDIV]),t->seq_idx);
-        int boundary=chain.config.rsv[0]==1?at_end:ko_bar_pos>=bar;
-        if(ko_bar_pos>=bar)ko_bar_pos%=bar;
-        if(boundary && ko_scene_pending<chain.config.count){
-            chain.row=ko_scene_pending;ko_scene_pending=255;chain.remaining=chain.config.row[chain.row].repeat;chain.carry=0;chain_apply();return;
+    if(live_boundary){
+        if(chain.running && !ko_launch_mode && ko_scene_pending<chain.config.count){
+            chain.row=ko_scene_pending;ko_scene_pending=255;chain.remaining=chain.config.row[chain.row].repeat;
+            chain.carry=0;ko_stage.continuous=0;chain_apply();ko_live_apply_mutes();return;
         }
+        ko_live_apply_mutes();
+    }
+    if(chain.running && chain.config.rsv[2]==0x4Au){
+        /* A captured row counts completed bars, independently of track lengths. */
+        if(n && ko_bar_pos<n){
+            if(chain.remaining>1){chain.remaining--;return;}
+            if(chain.row+1u>=chain.config.count){seq_stop();return;}
+            chain.row++;chain.remaining=chain.config.row[chain.row].repeat;
+            ko_stage.continuous=1;chain_apply();ko_stage.continuous=0;
+        }
+        return;
     }
 #endif
     if (!chain.running || t->seq_pos >= 0x7FFFFFFFu || t->seq_idx + 1u != (uint32_t)t->p[P_SLEN])

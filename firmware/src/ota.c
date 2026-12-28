@@ -130,13 +130,25 @@ static int ota_send_msg(uint32_t cmd, const uint8_t *body, uint32_t n)   /* n <=
     return ota_wire_send(ota_wire, w);
 }
 
-static void ota_reply_identity(void)
+#ifndef OTA_FLASH_ID
+#define OTA_FLASH_ID 0u
+#endif
+/* M-UPGRADE 3.11 accepts at most three version digits. Extended hosts ask
+ * with body 01; after PERF-1 / felucca-bsp's plain/full handshake scheme. */
+static void ota_reply_identity(uint32_t full)
 {
-    static const char ID[] = FELUCCA_ID;         /* == the package marker string */
+    static const char ID[] = FELUCCA_ID;
+    _Static_assert(sizeof ID <= 24u, "OTA identity must leave bytes 24..26 for the flash ID");
     uint8_t id[27];
-    uint32_t i;
-    for (i = 0; i < sizeof id; i++)
-        id[i] = i < sizeof ID - 1u ? (uint8_t)ID[i] : 0;
+    uint32_t i, underscore = 0, n = sizeof ID - 1u;
+    for (i = 0; i < n; i++) if (ID[i] == '_') underscore = i;
+#ifndef FELUCCA_LOADER
+    if (!full && underscore && n - underscore - 1u > 3u) n = underscore + 4u;
+#endif
+    for (i = 0; i < sizeof id; i++) id[i] = i < n ? (uint8_t)ID[i] : 0;
+    id[24] = (uint8_t)(OTA_FLASH_ID >> 16);
+    id[25] = (uint8_t)(OTA_FLASH_ID >> 8);
+    id[26] = (uint8_t)OTA_FLASH_ID;
     ota_send_msg(0x11, id, sizeof id);
 }
 
@@ -158,12 +170,18 @@ static uint32_t ota_take(void)
     return d;
 }
 
+static int ota_hs(uint32_t d)
+{
+    if (ota_dec[2] != 0x11 || !(d == 7u || (d == 8u && ota_dec[6] == 1u))) return 0;
+    ota_reply_identity(d == 8u);
+    return 1;
+}
+
 /* main loop, outside a session: answer handshakes */
 static void ota_service(void)
 {
     uint32_t d = ota_take();
-    if (d == 7u && ota_dec[2] == 0x11)
-        ota_reply_identity();
+    if (d) (void)ota_hs(d);
 }
 
 /* one read request (3 tries x 5 s); data -> dst */
@@ -188,10 +206,7 @@ static int ota_read(uint32_t addr, uint8_t *dst, uint32_t len)
             d = ota_take();
             if (!d)
                 continue;
-            if (d == 7u && ota_dec[2] == 0x11) {
-                ota_reply_identity();
-                continue;
-            }
+            if (ota_hs(d)) continue;
             if (d == len + 15u && ota_dec[2] == 0x30 && ota_rd24(ota_dec + 3) == len + 8u &&
                 ota_rd32(ota_dec + 7) == addr && ota_rd24(ota_dec + 11) == len) {
                 for (i = 0; i < len; i++)

@@ -198,6 +198,8 @@ $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/pigeon_expansion_test" tests/pigeon_e
 run "PIGEON: envelopes, chop operations, quantization, choke and recording preferences" "$OUT/pigeon_expansion_test"
 $CC -w -DFELUCCA_SAMPLER_ONLY=1 -DFELUCCA_KO_DUAL=1 -Ibuild/gen -Ifirmware/src -o "$OUT/pigeon_performance_test" tests/pigeon_performance_test.c -lm
 run "PIGEON: tap/loop tempo, pitch/nudge/conditions, rolls, chop groups and alternate layouts" "$OUT/pigeon_performance_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/pigeon_live_tools_test" tests/pigeon_live_tools_test.c -lm
+run "PIGEON: retrospective capture, live mutes/scenes and arrangement recording" "$OUT/pigeon_live_tools_test"
 run "PIGEON: independent imports and complete archive integrity" python3 tests/pigeon_library_test.py
 run "KO kit upload: exact zones and pad order" python3 tests/ko_upload_test.py
 $CC -w -o "$OUT/lcd_audio_test" tests/lcd_audio_test.c

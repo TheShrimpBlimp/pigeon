@@ -60,10 +60,9 @@
       <section class="kit"><h2>Session library</h2><p>Keep named banks and complete sessions in this browser. Download copies to keep them outside this browser.</p><div class="edit-fields"><label>Save as<select id="library-kind"><option value="auto">Complete session when available</option><option value="bank">Sample bank only</option></select></label><label>Name<input id="library-name" maxlength="128"></label><label>Saved entries<select id="library-list"></select></label></div><div class="song-actions"><button id="library-save" data-bank>Save current to library</button><button id="library-load">Load selected</button><button id="library-rename">Rename selected</button><button id="library-download">Download selected</button><button id="library-delete">Delete selected</button><button id="session-download" data-bank data-session>Download current session</button></div><pre id="library-preview" class="session-preview" aria-live="polite">Select a saved bank or session to inspect its contents.</pre><p>Loading replaces only this browser’s workspace. Sending a bank replaces samples and chops on the FM1. Restoring a complete session also replaces patterns and device settings.</p></section>
       <section class="transfer-panel" aria-live="polite">
         <p id="send-help">Open or import a bank, then connect the FM1 to send it.</p>
-        <p id="transfer-status"></p>
-        <progress id="transfer-progress" max="1" value="0" aria-label="Bank transfer progress"></progress>
         <div id="send-review" hidden>
           <p id="send-summary"></p>
+          <p id="send-unapplied" class="warning"></p>
           <p>Stop playback and release all keys. Sending replaces the current sample bank. Use Back up full session separately if you want to keep it. Keep USB connected until readback verification finishes.</p>
           <button id="send-confirm" data-device data-bank>Send bank</button>
           <button id="send-cancel">Cancel</button>
@@ -103,7 +102,7 @@
         </div>
         <p>
           Choose up to 16 files. Assign them in pad order below; click a pad to
-          preview. Chosen files are applied to the local bank automatically. Use Send bank to FM1 above to transfer them. Empty gaps become silent pads.
+          preview. Chosen files are applied to the local bank automatically. Empty gaps become silent pads.
         </p>
         <div id="pads" class="pads"></div>
         <div id="drum-settings-host"></div>
@@ -141,8 +140,9 @@
         </p>
         <p>
           Supported imports include WAV and MP3, plus formats your browser can
-          decode. Songs become indexed mono MP3 at 22.05 kHz; drums become IMA
-          ADPCM. Normalization follows the command-line tool. No audio or
+          decode. Everything becomes mono: the left and right of a stereo file are mixed
+          into one channel. Songs become indexed MP3 at 22.05 kHz; drums become
+          IMA ADPCM. Normalization follows the command-line tool. No audio or
           session data is sent to a server.
         </p>
         <p>

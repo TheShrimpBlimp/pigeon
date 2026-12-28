@@ -64,9 +64,6 @@ static slc_src_t slc_usr[SMP_USER_SLOTS];
 #endif
 typedef int16_t slc_rbuf_t[NVOICE][SLC_RB];           /* reverse windows, one per part voice (the part's eng_mem) */
 ENG_MEM_FITS("SLICE", sizeof(slc_rbuf_t));
-#if FELUCCA_SAMPLER_ONLY
-_Static_assert(sizeof(slc_rbuf_t)<=ENG_KIT_MEM,"kit reverse windows fit");
-#endif
 /* append-only: stored sounds keep their SRC numbers (1.0.4 added PIANO) */
 static const char *const N_SLC_SRC[] = {"BREAK", "USR1", "USR2", "USR3", "PIANO"};
 #define SLC_SRC_PIANO 4u
@@ -495,11 +492,14 @@ static int slc_man_restore(uint32_t k, uint32_t n, uint32_t end, const uint32_t 
 static int16_t *slc_rb(track_t *t, voice_t *v)
 {
     uint32_t p = (uint32_t)(t - trk), i = (uint32_t)(v - t->v);
-    return p < ENG_MEM_PARTS && i < NVOICE ? (*(slc_rbuf_t *)ENG_MEM(p))[i] : 0;
+    return p < ENG_MEM_PARTS && ENG_MEM(p) && i < NVOICE ? (*(slc_rbuf_t *)ENG_MEM(p))[i] : 0;
 }
 
 static void slice_note_on(track_t *t, voice_t *v)
 {
+#if FELUCCA_SAMPLER_ONLY
+    if(t==trk+1 || t>=trk+SAMPLER_PARTS){v->active=0;return;}
+#endif
     const int16_t *p = t->p;
     uint32_t src = slc_src_of(p), div = (uint32_t)clamp(p[P_E1], 0, SLC_DIV_MAN), rev = p[P_E5] != 0;
     uint32_t a, b, st, j;
@@ -525,7 +525,7 @@ static void slice_note_on(track_t *t, voice_t *v)
 #if FELUCCA_KO
     if(ko_song(t) && ko_tail_preview!=1)rev=ko_track_state(t)->table[ko_track_state(t)->current].chop[j].reverse;
     /* Only the first pass starts here; render-loop bounds remain [a,b). */
-    if(ko_song(t) && ko_tail_preview!=1 && !ko_scratch[FELUCCA_KO_DUAL && t==trk+2].on) {
+    if(ko_song(t) && ko_tail_preview!=1 && (!FELUCCA_KO_SCRATCH || !ko_scratch[FELUCCA_KO_DUAL && t==trk+2].on)) {
         const ko_state_t *ks=ko_track_state(t);
         const ko_chop_t *c=&ks->table[ks->current].chop[j];
         if(c->play){if(rev)b=ko_play_pos(c)+1u;else {a=ko_play_pos(c);st=c->play_st;}}
@@ -566,7 +566,8 @@ static void slice_note_on(track_t *t, voice_t *v)
         uint32_t attack=((c->rsv>>KO_ATTACK_SHIFT)&31u)*5u,release=((c->rsv>>KO_RELEASE_SHIFT)&31u)*10u;
         int32_t fine=c->cents*16,q=fine/100,rem=fine-q*100;if(rem<0){q--;rem+=100;}
         ko_voice_fine[id][vi]=(uint16_t)(((uint64_t)(pow2_q16(q)+(pow2_q16(q+1)-pow2_q16(q))*(uint32_t)rem/100u)*32768u)/pow2_q16(0));
-        ko_voice_gain[id][vi]=c->gain?c->gain:256;
+        ko_voice_gain[id][vi]=c->gain?c->gain==1?0:c->gain:256;
+        ko_voice_pan[id][vi]=c->pan;
         if(c->xfade && ko_tail_preview!=1)v->s[4]|=KO_V_FADE;
         ko_voice_transpose[id][vi]=(int8_t)clamp(t->p[P_TRANS],-24,24);ko_env_flags[id][vi]=c->rsv;ko_env_gain[id][vi]=attack?0:32767;
         ko_env_attack[id][vi]=(uint16_t)(attack?32767u*CTL/(FS*attack/1000u):32767u);
@@ -591,7 +592,7 @@ static void slice_note_on(track_t *t, voice_t *v)
     }
 #endif
 #if FELUCCA_KO
-    if(ko_song(t) && ko_scratch[FELUCCA_KO_DUAL && t==trk+2].on) {
+    if(FELUCCA_KO_SCRATCH && ko_song(t) && ko_scratch[FELUCCA_KO_DUAL && t==trk+2].on) {
         uint32_t id=FELUCCA_KO_DUAL && t==trk+2,vi=(uint32_t)(v-t->v);
         uint32_t chop=((uint32_t)v->s[4]>>8)&63u;
         if(ko_cues[id].generation!=smp_user_gen){ko_cues[id].valid=0;ko_cues[id].generation=smp_user_gen;}
@@ -847,9 +848,19 @@ static int32_t slice_amp(track_t *t, voice_t *v, int32_t adsr)
 
 static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
+#if FELUCCA_SAMPLER_ONLY
+    /* Renderers add to a shared mix: an unsupported track contributes nothing.
+     * Clearing out here would erase audio already rendered by other voices. */
+    if(t==trk+1 || t>=trk+SAMPLER_PARTS){v->active=0;return;}
+#endif
+
     const int16_t *p = t->p;
     uint32_t pk = (uint32_t)v->s[4], i, frac = v->ph[1], rev = (pk >> 7) & 1u, stepq, rem;
     int32_t lp = 4000 + ((clamp((p[P_E7] << 8) + m->cutoff, 0, 127 << 8) * 28767) >> 15), x;
+#if FELUCCA_SAMPLER_ONLY
+    int32_t hp = p[P_E7] >> 15;                            /* FILTER right of OFF: the same pole, subtracted */
+    if (hp) lp = ko_highpass(p[P_E7]);
+#endif
     int loop = p[P_E4] == SLC_LOOP && v->gate;
 #if FELUCCA_KO
     if (pk & KO_VOICE) loop = !(pk & KO_V_NO_LOOP) && v->gate;
@@ -935,6 +946,9 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         y = v->s[2] + (((v->s[3] - v->s[2]) * (int32_t)(frac >> 1)) >> 15);
         v->s[7] += mulq15(y - v->s[7], lp);             /* TONE */
         int32_t sample=v->s[7];
+#if FELUCCA_SAMPLER_ONLY
+        sample = (y & hp) + (sample ^ hp);              /* input - low-pass, or the low-pass: no branch */
+#endif
 #if FELUCCA_KO
         if(pk&KO_VOICE)sample=clamp((sample*(int32_t)ko_voice_gain[FELUCCA_KO_DUAL && t==trk+2][v-t->v])>>8,-32768,32767);
 #endif
@@ -983,7 +997,7 @@ static const engine_t ENG_SLICE = {
         {"MODE", F_ENUM, 0, 2, 0, N_SLC_MODE, 0},
         {"REV", F_ENUM, 0, 1, 0, N_SLC_REV, 0},
         {"DCAY", F_TIME, 0, 127, 127, 0, 0},
-        {"TONE", F_INT, 0, 127, 127, 0, 0},
+        {"TONE", F_INT, FELUCCA_SAMPLER_ONLY ? -64 : 0, 127, 127, 0, 0},
     },
     .presets = SLICE_PRESETS,
     .npresets = NELEM(SLICE_PRESETS),

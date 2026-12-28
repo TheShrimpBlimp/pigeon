@@ -528,6 +528,29 @@ static __attribute__((noinline)) void rev_switch(const int32_t *rev_in, int32_t 
     fx.rtype = (uint8_t)rt;
 }
 
+#if FELUCCA_SAMPLER_ONLY
+/* The chorus in stereo: two taps, their sweeps a quarter turn apart. The left one goes to the wet bus as the mono
+ * chorus did, and the right side gets the difference. */
+static __attribute__((noinline)) void chorus_stereo(const int32_t *in, int32_t *left, int32_t *right, uint32_t n)
+{
+    int32_t depth = song.g[G_CDEPTH] * 6;
+    uint32_t i, k, inc = LFO_INC[song.g[G_CRATE] & 127] / CTL;
+    for (i = 0; i < n; i++, fx.cho_w++) {
+        int32_t y[2];
+        cho_buf[fx.cho_w & (CHO_LEN - 1u)] = (int16_t)clamp(in[i] >> 1, -32768, 32767);
+        fx.cho_ph += inc;
+        for (k = 0; k < 2u; k++) {
+            int32_t r = (400 << 8) + ((osc_sine(fx.cho_ph + (k << 30)) + 32768) * depth >> 8);
+            uint32_t at = fx.cho_w - ((uint32_t)r >> 8);
+            int32_t a = cho_buf[at & (CHO_LEN - 1u)], b = cho_buf[(at - 1u) & (CHO_LEN - 1u)];
+            y[k] = (a + (((b - a) * (r & 255)) >> 8)) << 1;
+        }
+        left[i] = y[0];
+        right[i] += y[1] - y[0];
+    }
+}
+#endif
+
 /* process the three buses for one block; sends in, wet stereo-equal out */
 static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t *rev_in, int32_t *wet,
                      uint32_t n)
@@ -543,6 +566,10 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
     for (i = 0; i < n; i++) {
         int32_t y = 0, x, r;
         /* chorus: modulated short delay, 5..15 ms */
+#if FELUCCA_SAMPLER_ONLY
+        y = wet[i];                                     /* chorus_stereo's left voice */
+        (void)r; (void)cinc; (void)cdepth;
+#else
         cho_buf[fx.cho_w & (CHO_LEN - 1u)] = (int16_t)clamp(cho_in[i] >> 1, -32768, 32767);
         fx.cho_ph += cinc;
         r = (400 << 8) + ((osc_sine(fx.cho_ph) + 32768) * cdepth >> 8);   /* Q8 delay: read between samples */
@@ -553,6 +580,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
             y += (c0 + (((c1 - c0) * f) >> 8)) << 1;
         }
         fx.cho_w++;
+#endif
         /* delay with a low-passed feedback */
         x = dly_buf[(fx.dly_w - dl) & (DLY_LEN - 1u)];
         fx.dly_lp += mulq15(x - fx.dly_lp, col);
@@ -806,8 +834,13 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
     int32_t c = t->p[P_CHOR] * 258, dl = t->p[P_DLY] * 258, r = t->p[P_REV] * 258, pk = t->peak;
     int32_t xmax = c > dl ? c : dl;
     xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);
+#if FELUCCA_SAMPLER_ONLY
+    gld = glm;                                          /* d is (left - right) / 2 already: a chop's PAN (voice.c) */
+    grd = -grm;
+#else
     for (i = 0; i < n; i++)
         d[i] = (d[i] << 1) - b[i];                      /* left - right */
+#endif
     track_dist(t, b, n);
     if (t->p[P_ITYPE] | t->ins_run)
         track_insert(t, b, n);                          /* (the mono sum, as DIST) */
@@ -841,7 +874,14 @@ static void mix_part(track_t *t, uint32_t n)
     int32_t *b = part_buf;
     uint32_t i;
     mod_begin(t);                                       /* the matrix's per-block values into t->p (mod.c) */
+#if FELUCCA_SAMPLER_ONLY
+    spread_on = 0;                                      /* the stereo path only while a panned chop sounds */
+    if (ko_song(t))
+        for (i = 0; i < NVOICE; i++)
+            spread_on |= t->v[i].active && ko_voice_pan[t == trk + 2][i];
+#else
     spread_on = t->p[P_SPRD] > 0 && (trk_vmode(t) == V_POLY || trk_vmode(t) == V_UNISON);   /* (SPREAD, mix_spread) */
+#endif
     if (track_render(t, b, n))
         t->tail = t->p[P_ITYPE] ? 64 : 16;              /* blocks of DIST / INSERT state to run out after the last
                                                          * voice (the INSERT's: 46 ms, a flanger's feedback) */
@@ -950,6 +990,9 @@ static void mix_block(int32_t *out, uint32_t n)
 #endif
     if (perf)
         perf_pre(mix_l, mix_r, send_d, send_r, n);
+#if FELUCCA_SAMPLER_ONLY
+    chorus_stereo(send_c, wet, mix_r, n);
+#endif
     fx_buses(send_c, send_d, send_r, wet, n);
     if (hl.side)
         rev_side_mix(mix_l, mix_r, n);                  /* HALL: stereo */

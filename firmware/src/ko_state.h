@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* KO metadata belongs to its sample slots, not to projects. No engine/parameter IDs added.
  * Main-loop edits publish an entire table with one byte; audio never reads a partial edit. */
-#define KO_VIEW_COUNT (33u+FELUCCA_USB_SAMPLE+FELUCCA_KO_MAINT)
+#define KO_VIEW_COUNT (FELUCCA_SAMPLER_ONLY?38u:33u+FELUCCA_USB_SAMPLE+FELUCCA_KO_MAINT)
+#define KO_UNDO_CAPTURE 8u /* restores capture-specific timing with the pattern undo */
 #define KO_PADS 27u
 #define KO_CHOPS 32u
 /* Reserved metadata bits: zero means LOOP on / LATCH off, including old FKO1 records. */
@@ -18,10 +19,17 @@
 #define KO_VOICE (1u << 23)
 #define KO_V_NO_LOOP (1u << 22)
 #define KO_V_LATCH (1u << 21)
-typedef struct { uint32_t a, b, st; int16_t pitch; uint16_t rsv; uint32_t play_st; uint16_t play, reverse; int16_t cents; uint16_t gain, xfade, pad; } ko_chop_t;
+typedef struct { uint32_t a, b, st; int16_t pitch; uint16_t rsv; uint32_t play_st; uint16_t play, reverse; int16_t cents; uint16_t gain, xfade; uint8_t pad; int8_t pan; } ko_chop_t;
 /* Fraction of the loop span: zero retains the original trigger position. */
 static __attribute__((noinline)) uint32_t ko_play_pos(const ko_chop_t *c) { uint32_t span=c->b-c->a;return c->a+(span>>16)*c->play+(((span&65535u)*c->play)>>16); }
+/* What knob 1 edits on a song's HOME. The IDs are internal; SELECT and LFO step through KO_TAB_ORDER (UMRA's order). */
+enum {KO_TAB_START,KO_TAB_POINT,KO_TAB_REVERSE,KO_TAB_CENTS,KO_TAB_GAIN,KO_TAB_XFADE,KO_TAB_PITCH,KO_TAB_PAN,KO_TABS};
+static const uint8_t KO_TAB_ORDER[KO_TABS]={KO_TAB_START,KO_TAB_PITCH,KO_TAB_CENTS,KO_TAB_REVERSE,KO_TAB_GAIN,KO_TAB_XFADE,KO_TAB_PAN,KO_TAB_POINT};
 static uint8_t ko_play_edit;
+static uint32_t pow2_q16(int32_t d16);
+/* Chop gain in whole decibels. 0 is the stored default (0 dB), 1 is silence. */
+static uint32_t ko_db_gain(int32_t db) { return db<-30 ? 1u : (pow2_q16(db*32)+128u)>>8; }
+static int32_t ko_gain_db(uint32_t gain) { int32_t db=24;if(!gain)return 0;while(db>-31 && ko_db_gain(db)>gain)db--;return db; }
 typedef struct { uint32_t n; ko_chop_t chop[KO_CHOPS]; } ko_table_t;
 typedef struct { uint8_t threshold, ratio, attack, release, makeup; } ko_comp_t;
 typedef struct {
@@ -127,12 +135,22 @@ static struct {
 /* Cue positions belong to the current audio/bounds, not a running voice. */
 static struct {uint32_t pos[KO_CHOPS],a[KO_CHOPS],b[KO_CHOPS],generation,valid;} ko_cues[1+FELUCCA_KO_DUAL] __attribute__((section(".pool")));
 static void ko_scratch_stop(track_t *t) {
+#if !FELUCCA_KO_SCRATCH
+    (void)t;
+#else
+
     uint32_t id=FELUCCA_KO_DUAL && t==trk+2;
     ko_scratch[id].on=ko_scratch[id].motor=0;ko_scratch[id].jog=0;
     for(uint32_t i=0;i<NVOICE;i++)if((uint32_t)t->v[i].s[4]&KO_V_SCRATCH)t->v[i].active=0;
+
+#endif
 }
 static int32_t ko_scratch_speed(uint32_t id) {
+#if !FELUCCA_KO_SCRATCH
+    (void)id;return 0;
+#else
     return ko_scratch[id].touched ? ko_scratch[id].jog : ko_scratch[id].motor?(int32_t)ko_scratch[id].rate*(int32_t)ko_scratch[id].tuning/100:0;
+#endif
 }
 static uint8_t ko_queue_firing;
 static volatile uint8_t ko_queue_full;
@@ -140,6 +158,8 @@ static volatile uint8_t ko_queue_full;
 /* Pad settings are bound to the kit CRC in a separate optional metadata record. */
 typedef struct { int8_t pitch;uint8_t level,decay,choke; } ko_pad_params_t;
 static ko_pad_params_t ko_kit_params[16];
+#define KO_PAD_LOOP 128u /* a pad's decay: the sample repeats while its key or step is held */
+static uint8_t ko_pad_loop[NVOICE];
 static uint8_t ko_kit_pad;
 static uint32_t ko_kit_drop[NVOICE];
 static void ko_kit_defaults(void) {memset(ko_kit_params,0,sizeof ko_kit_params);for(uint32_t i=0;i<16;i++)ko_kit_params[i].level=127;}
@@ -156,6 +176,7 @@ static int8_t ko_kit_transpose[NVOICE];
 static uint16_t ko_voice_fine[1+FELUCCA_KO_DUAL][NVOICE] __attribute__((section(".pool")));
 static uint16_t ko_voice_gain[1+FELUCCA_KO_DUAL][NVOICE] __attribute__((section(".pool")));
 static int8_t ko_voice_transpose[1+FELUCCA_KO_DUAL][NVOICE];
+static int8_t ko_voice_pan[1+FELUCCA_KO_DUAL][NVOICE];
 
 /* Tempo sync uses a captured loop length; chopping never changes the reference. */
 typedef struct { uint32_t samples; uint8_t beats,on,whole,rsv; } ko_sync_t;
@@ -176,10 +197,11 @@ static struct {
  int32_t predictor,index;
  volatile uint32_t preview;int32_t preview_pred,preview_index;
  uint16_t level;uint8_t clipped;
- uint8_t half,target,triggered,pad,page[256];int8_t wave[1024];
+ uint8_t half,target,triggered,pad,slow,phase;int16_t past[2];uint8_t page[256];int8_t wave[1024];
 } ko_usb __attribute__((section(".pool")));
-static struct {uint8_t threshold,seconds,bars,reclaim;} ko_rec_options __attribute__((section(".pool")));
+static struct {uint8_t threshold,seconds,bars,reclaim,monitor,slow;} ko_rec_options __attribute__((section(".pool")));
 static void ko_usb_option(uint32_t k,int32_t delta);
+static uint32_t ko_usb_slow(void),ko_usb_seconds(uint32_t samples),ko_usb_ms(uint32_t samples);
 static uint32_t ko_usb_remaining(void);
 static void ko_usb_audio(uint32_t n);
 static void ko_usb_meter(void);

@@ -2,20 +2,20 @@ listen
 clear
 page 1
 wait 240
-said Effects amounts
+said Effects sends
 count 1
 not-said Knob
 not-said Home returns
 clear
 turn 2 1
-said delay
+said chorus
 not-said Knob
 not-said Effects
 count 1
 clear
 where
-said Knob 1, filter
-said Knob 2, delay
+said Knob 1, drive
+said Knob 2, chorus
 not-said Edit resets
 clear
 page 7

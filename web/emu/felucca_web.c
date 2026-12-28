@@ -248,6 +248,7 @@ static void fm1_guard_lock_top(void) {}
 static void fm1_irq_enable_all(void) {}
 static void fm1_irq_init(void) {}
 static void fm1_time_init(void) {}
+static void fm1_cpu1_stop(void) {}                    /* (no second core here) */
 static void fm1_reset_reason(void) {}
 static void fm1_wdt_arm(uint32_t v) { (void)v; }
 static void fm1_mailbox_clear(void) {}

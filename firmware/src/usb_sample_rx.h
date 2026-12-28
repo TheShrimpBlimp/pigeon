@@ -6,15 +6,22 @@
 #endif
 #define USB_SAMPLE_N 2048u
 static int16_t usb_sample_pcm[USB_SAMPLE_N] USB_SAMPLE_POOL;
-static uint8_t usb_sample_packet[64+4] __attribute__((aligned(4))) USB_SAMPLE_POOL;
+/* Preserve the F1 DMA landing area independently of the 46-byte
+ * stream limit. Only the reported, validated bytes enter the ring. */
+static uint8_t usb_sample_packet[256] __attribute__((aligned(4))) USB_SAMPLE_POOL;
 static struct {
     volatile uint32_t write, read, fault, frames, peak;
     volatile uint8_t armed, alt;
 } usb_sample;
+/* Independent monitor reader: recording owns usb_sample.read exclusively. */
+#define USB_MONITOR_N 256u
+static int16_t usb_monitor_pcm[USB_MONITOR_N] USB_SAMPLE_POOL;
+static struct {volatile uint32_t write,read;volatile uint8_t on,reset;uint8_t primed;int32_t last,gain;} usb_monitor;
 static void usb_sample_reset(uint32_t alt)
 {
     if (usb_sample.armed) usb_sample.fault=1;
     usb_sample.armed=0; usb_sample.alt=(uint8_t)alt;
+    usb_monitor.reset=1;
 }
 static inline __attribute__((always_inline)) void usb_sample_take(const uint8_t *data,uint32_t bytes)
 {
@@ -26,6 +33,10 @@ static inline __attribute__((always_inline)) void usb_sample_take(const uint8_t 
         uint32_t level=value<0?-(int32_t)value:value;
         if(level>usb_sample.peak)usb_sample.peak=level;
         if(usb_sample.armed)usb_sample_pcm[(w+i)&(USB_SAMPLE_N-1u)]=value;
+        if(usb_monitor.on && usb_monitor.write-usb_monitor.read<USB_MONITOR_N){
+            usb_monitor_pcm[usb_monitor.write&(USB_MONITOR_N-1u)]=value;
+            RING_PUBLISH();usb_monitor.write++;
+        }
     }
     if(usb_sample.armed){RING_PUBLISH();usb_sample.write=w+n;}
     usb_sample.frames+=n;
