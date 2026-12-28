@@ -1573,6 +1573,7 @@ static void ko_end_capture(track_t *t)
         if(v->active && matches && v->age!=ko_seq[p].baseline[i]) {
             ko_seq[p].age[i]=v->age;
             if(ko_song(t)) {v->s[4]=(v->s[4]|KO_V_NO_LOOP)&(int32_t)~KO_V_LATCH;v->gate=1;}
+            else if(ko_kit(t)) ko_pad_loop[i]=0;        /* SAMPLE END: once through, then the next step */
         }
     }
     ko_seq[p].pending=t->xf_on || t->xp_n;

@@ -69,7 +69,7 @@ static int ko_perf_record_ok(const ko_perf_record_t *r) {
 }
 static int ko_kit_record_ok(const ko_kit_record_t *r) {
     if(r->magic!=0x3150444bu || r->crc!=st_crc32(r,sizeof *r-4)) return 0;
-    for(uint32_t i=0;i<16;i++)if(r->pad[i].pitch<-24 || r->pad[i].pitch>24 || r->pad[i].level>127 || r->pad[i].decay>127 || r->pad[i].choke>4)return 0;
+    for(uint32_t i=0;i<16;i++)if(r->pad[i].pitch<-24 || r->pad[i].pitch>24 || r->pad[i].level>127 || r->pad[i].decay>KO_PAD_LOOP || r->pad[i].choke>4)return 0;
     return 1;
 }
 static int ko_record_ok(const ko_record_t *r)

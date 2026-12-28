@@ -174,8 +174,8 @@ export function savePadSettings(image, settings) {
     if (
       !Number.isInteger(c.pitch) ||
       Math.abs(c.pitch) > 24 ||
-      ![c.level, c.decay].every(
-        (n) => Number.isInteger(n) && n >= 0 && n <= 127,
+      ![[c.level, 127], [c.decay, 128]].every(   /* decay 128: the pad loops while held */
+        ([n, most]) => Number.isInteger(n) && n >= 0 && n <= most,
       ) ||
       !Number.isInteger(c.choke) ||
       c.choke < 0 ||

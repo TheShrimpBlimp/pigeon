@@ -25,8 +25,7 @@ static __attribute__((noinline)) void ko_capture_apply(void){
   uint32_t duration=e->held?ko_capture.clock-e->at:e->duration,li=0;
   if(track!=1 && duration){
    uint32_t steps=(duration+period/2u)/period;if(!steps)steps=1;
-   li=1;for(uint32_t q=2;q<12;q++)if((int32_t)ko_note_lengths[q]-(int32_t)steps<=
-       (int32_t)steps-(int32_t)ko_note_lengths[li])li=q;
+   li=ko_note_length_index(steps);
   }
   uint32_t data=(li<<4)|((uint32_t)clamp(nudge,-8,7)&15u);
   ko_capture_draft.timing[step][s->n]=(uint8_t)data;needed+=data!=0;

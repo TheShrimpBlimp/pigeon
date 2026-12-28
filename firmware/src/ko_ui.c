@@ -160,6 +160,45 @@ static void ko_fx_reset(void)
     mom_restore();
     for(uint32_t k=0;k<4;k++){int16_t *p=ko_fx_param(k,&pd);if(p)*p=pd->def;}
 }
+/* On the step pages a held SEL turns the white keys into the sixteen steps shown: one key selects its step, and a
+ * later key pressed while it is held stretches its notes up to there (X0X's gesture). */
+static uint32_t ko_step_base(void) { return ko_seq[song.sel].cursor/16u*16u; }
+static void ko_stretch(uint32_t from,uint32_t to)
+{
+    track_t *t=TSEL;step_t *st=&t->step[from];char text[24]="LENGTH ";int full=0;
+    if(!st->n || st->time!=ST_NOTE){ui_message("NO NOTE ON THE HELD STEP");return;}
+    if(ko_seq[song.sel].end_mode){ui_message("ROLL K2: SELECT TEMPO FIRST");return;}
+    uint32_t li=ko_note_length_index(to-from+1u);
+    step_undo_take(t,0);
+    for(uint32_t slot=0;slot<st->n && slot<4;slot++)
+        full|=ko_note_put(t,from,slot,li<<4|((uint32_t)ko_note_nudge(ko_note_data(&motion,t,from,slot))&15u));
+    t->p[P_SQNT]=0;if(step_ratchet(st)>1)step_set_ratchet(st,1);
+    motion_undo_done(t);
+    fmt_int(text+7,ko_note_lengths[li]);str_cpy(text+str_len(text),li==1?" STEP":" STEPS",8);
+    ui_message(full?"NOTE TIMING STORAGE FULL":text);
+}
+static void ko_step_keys(uint32_t pressed,uint32_t held)
+{
+    uint32_t base=ko_step_base(),from=NSTEP;
+    for(uint32_t k=0;k<27;k++) {
+        if(key_black(k) || !((held>>k)&1u))continue;
+        uint32_t step=base+key_place(k);
+        if(!((pressed>>k)&1u)) {if(from==NSTEP)from=step;}
+        else if(step>=(uint32_t)TSEL->p[P_SLEN])ui_message("PAST THE PATTERN END");
+        else if(from<step)ko_stretch(from,step);
+        else {ko_seq[song.sel].cursor=(uint8_t)step;ko_note_selected[song.sel]=0;from=step;}
+    }
+    ui.force=1;
+}
+static uint32_t ko_step_leds(void)
+{
+    uint32_t mask=0,base=ko_step_base();
+    for(uint32_t k=0;k<27;k++)if(!key_black(k)) {
+        uint32_t step=base+key_place(k);const step_t *st=&TSEL->step[step];
+        if(step<(uint32_t)TSEL->p[P_SLEN] && ((st->n && st->time==ST_NOTE) || step==ko_seq[song.sel].cursor))mask|=1u<<k;
+    }
+    return mask;
+}
 static void ko_knob(uint32_t k, int32_t s)
 {
 #if FELUCCA_KO_MAINT
@@ -328,7 +367,7 @@ static void ko_knob(uint32_t k, int32_t s)
         ko_pad_params_t *pad=&ko_kit_params[ko_kit_pad];
         if(!k)pad->pitch=(int8_t)clamp(pad->pitch+s,-24,24);
         else if(k==1)pad->level=(uint8_t)clamp(pad->level+s,0,127);
-        else if(k==2)pad->decay=(uint8_t)clamp(pad->decay+s,0,127);
+        else if(k==2){int32_t d=clamp((pad->decay==KO_PAD_LOOP?-1:pad->decay)+s,-1,127);pad->decay=(uint8_t)(d<0?(int32_t)KO_PAD_LOOP:d);}
         else pad->choke=(uint8_t)clamp(pad->choke+s,0,4);
         ko_states[0].dirty=1;ko_states[0].revision++;
     }
@@ -912,9 +951,9 @@ static void ko_draw(void)
         ko_card(1,"K2 MOVE SECTION","LEFT / RIGHT");ko_card(2,"K3 TURN RIGHT","DUPLICATE");ko_fx_number(3,"SECTION",ko_section+1,"",0);
     } else if(ko.view==16) {
         ko_pad_params_t *p=&ko_kit_params[ko_kit_pad];
-        ko_page("DRUM PAD", "DECAY 0 FULL / GROUP 0 OFF", "LFO ROLL / ENV BACK");
+        ko_page("DRUM PAD", "K3 LEFT: LOOP / GROUP 0 OFF", "LFO ROLL / ENV BACK");
         ko_fx_number(0,"K1 PITCH",p->pitch,"st",0);ko_fx_number(1,"K2 LEVEL",p->level,"",127);
-        ko_fx_number(2,"K3 DECAY",p->decay,"",0);ko_fx_number(3,"K4 CHOKE GROUP",p->choke,"",0);
+        if(p->decay && p->decay<KO_PAD_LOOP)ko_fx_number(2,"K3 DECAY",p->decay,"",0);else ko_fx_panel(2,108,"K3 DECAY",p->decay?"LOOP":"FULL","",0,0);ko_fx_number(3,"K4 CHOKE GROUP",p->choke,"",0);
     } else if(ko.view==14) {
         step_t *n=&TSEL->step[ko_seq[song.sel].cursor];int16_t gate=TSEL->p[P_SGATE];
         (void)motion_lock_get(TSEL,ko_seq[song.sel].cursor,P_SGATE,&gate);

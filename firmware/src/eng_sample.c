@@ -224,7 +224,8 @@ static void sample_note_on(track_t *t, voice_t *v)
         ko_pad_params_t *pad=&ko_kit_params[v->note-60];
         if(pad->choke) for(uint32_t j=0;j<NVOICE;j++) {voice_t *other=&t->v[j];
             if(other!=v && other->active && other->note>=60 && other->note<76 && ko_kit_params[other->note-60].choke==pad->choke) {other->stage=4;other->gate=0;}}
-        ko_kit_drop[v-t->v]=pad->decay ? (1u<<24)/(pad->decay*4u) : 0;v->env=1<<24;
+        ko_pad_loop[v-t->v]=pad->decay==KO_PAD_LOOP;
+        ko_kit_drop[v-t->v]=pad->decay && pad->decay<KO_PAD_LOOP ? (1u<<24)/(pad->decay*4u) : 0;v->env=1<<24;
     }
 #endif
     v->ph[0] = 0;
@@ -240,7 +241,8 @@ static void sample_note_on(track_t *t, voice_t *v)
     if (ko_kit(t)) {                                /* unloaded pads are silent */
         if (zi == 0xFFFFu || smp_set_missing(si))
             v->s[6] = 1;
-        v->gate = 0;                               /* sequencer gate length does not truncate a hit */
+        if(!ko_pad_loop[v-t->v])
+            v->gate = 0;                           /* sequencer gate length does not truncate a hit */
     }
 #endif
 }
@@ -258,6 +260,7 @@ static int32_t sample_ko_amp(track_t *t, voice_t *v, int32_t adsr)
     if (!v->active) return adsr;                    /* budget/overload fades must still finish */
     if (v->s[6]) { v->active = 0; return 0; }
     if(v->stage==4) return adsr;
+    if(ko_pad_loop[v-t->v] && !v->gate) {v->stage=4;return adsr;}
     v->stage = 2;
     if(v->note<60 || v->note>=76) return 0;
     uint32_t drop=ko_kit_drop[v-t->v];
@@ -285,7 +288,14 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
 #endif
     int loop = p[P_E3];
 #if FELUCCA_KO
-    if (ko_kit(t)) loop = 0;
+    smp_zone_t whole;                                /* a looping pad: the same zone, repeating from its first sample */
+    if (ko_kit(t)) {
+        loop = ko_pad_loop[v - t->v];
+        if (loop && z->n) {
+            whole = *z; whole.ls = 0; whole.le = z->n - 1u; whole.pred = 0; whole.idx = 0; whole.looped = 1;
+            z = &whole;
+        }
+    }
 #endif
     if (v->s[6] || !z->n) {
         v->active = 0;

@@ -345,6 +345,9 @@ static uint32_t ko_key_leds(void)
         return led;
     }
 
+#if FELUCCA_SAMPLER_ONLY
+    if(song.grid==5u && (fm1_in.buttons&(1u<<panel.btn[B_SCL])))return ko_step_leds();
+#endif
     static const uint8_t white[16]={0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26};
     if(ko_seq_on(TSEL) && ((song.rec>>song.sel)&1u)) {
         uint32_t step=song.playing ? TSEL->seq_idx&15u : ko_seq[song.sel].cursor;
@@ -1643,7 +1646,8 @@ static void ui_input(void)
     /* On the waveform SEL taps open patterns; SEL plus a key auditions the end. */
     static uint8_t tail_down;
     uint32_t tail_button=1u<<panel.btn[B_SCL];
-    int tail_here=ko_tail_button_mask!=0;
+    int steps_here=ko_home() && song.grid==5u && !ui.menu && !ui.confirm && !name_on() && !ui.uboot;
+    int tail_here=ko_tail_button_mask!=0 || steps_here;
     if(tail_here && (pressed&tail_button)){tail_down=1;ko_tail_used=0;}
     if(tail_down) {
         pressed&=~tail_button;
@@ -1976,6 +1980,12 @@ static void ui_input(void)
 #if FELUCCA_KO
     if(ko_home() && (ko.view==8 || ko.view==9 || ko.view==18 || ko.view==22 || ko.view==36)) song.grid=4;
     if(ko_home() && !transport_busy() && !(song.rec&(1u<<song.sel)) && (ko.view==7 || ko.view==14 || ko.view==24 || ko.view==31)) song.grid=5;
+#endif
+#if FELUCCA_SAMPLER_ONLY
+    if(steps_here && song.grid==5u && !lay && (fm1_in.buttons&tail_button)) {
+        if(notes)ko_step_keys(notes,fm1_in.notes);
+        notes=0;
+    }
 #endif
     /* seq.c sees the new keyboard role before the next audio block. */
 #if FELUCCA_KO

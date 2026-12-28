@@ -158,6 +158,8 @@ static volatile uint8_t ko_queue_full;
 /* Pad settings are bound to the kit CRC in a separate optional metadata record. */
 typedef struct { int8_t pitch;uint8_t level,decay,choke; } ko_pad_params_t;
 static ko_pad_params_t ko_kit_params[16];
+#define KO_PAD_LOOP 128u /* a pad's decay: the sample repeats while its key or step is held */
+static uint8_t ko_pad_loop[NVOICE];
 static uint8_t ko_kit_pad;
 static uint32_t ko_kit_drop[NVOICE];
 static void ko_kit_defaults(void) {memset(ko_kit_params,0,sizeof ko_kit_params);for(uint32_t i=0;i<16;i++)ko_kit_params[i].level=127;}
