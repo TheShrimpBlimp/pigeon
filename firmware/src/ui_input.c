@@ -602,6 +602,12 @@ static int rec_tap(void)                                /* 1: the arming changed
     if(ko_home() && ko.view==36){ko_jam_toggle();return 0;}
 #endif
     uint8_t bit = (uint8_t)(1u << song.sel);
+#if FELUCCA_SAMPLER_ONLY
+    if(ko.on && ui.home && song.sel<SAMPLER_PARTS && ko_step_page() && (fm1_in.buttons&(1u<<panel.btn[B_SCL]))) {
+        ko_step_play^=1u;ko_tail_used=1;song.rec&=(uint8_t)~bit;ui.force=1;
+        ui_message(ko_step_play?"KEYS WRITE STEPS IN PLAY":"KEYS PLAY IN PLAY");return 0;
+    }
+#endif
 #if FELUCCA_KO
     if(ko.on && ui.home && song.sel<SAMPLER_PARTS && song.sel!=1 && ko.view==20 && !ui.menu && !ui.confirm && !name_on() && (!ui.layer || ui.ly==LAYER_REC)){
         if(transport_busy() || voices_busy())ui_message("STOP / RELEASE TO COPY");
@@ -1363,6 +1369,7 @@ static int page_tap(uint32_t b)
 #endif
 #if FELUCCA_USB_SAMPLE
 #if FELUCCA_KO_MAINT
+    if(ko_home() && song.sel!=1 && ko.view==20 && b==B_EDIT && ko_tap_cut())return 1;
     if(ko_home() && song.sel!=1 && ko.view==20 && b==B_SCL){if(ko_keep_crc[ko_id()]!=ko.song_crc){ko_keep_mask[ko_id()]=0;ko_keep_crc[ko_id()]=ko.song_crc;}ko_keep_target=(uint8_t)ko_id();ko_keep_confirm=0;ko.view=34;ui.force=1;return 1;}
     if(ko_home() && ko.view==34){
         if(b==B_REC){ko_keep_mask[ko_id()]^=1u<<ko.selected;ko_keep_confirm=0;}
@@ -1384,6 +1391,7 @@ static int page_tap(uint32_t b)
         }
         else if(b==B_LFO){ko_rec_options.reclaim=0;if(ko_usb.state>=5)ko_usb.state=4;else ko_usb_discard();}
         else if((b==B_FX || b==B_HOME) && !ko_usb.state)ko.view=5;
+        else if(b==B_EDIT && !ko_usb.state && song.sel!=1){ko_rec_options.slow^=1u;ko_usb_option(1,0);if(ko_rec_options.seconds>45u<<ko_rec_options.slow)ko_rec_options.seconds=45;}
         ui.force=1;return 1;
     }
     if(ko_home() && ((ko.view==5 && song.sel!=1) || (ko.view==16 && song.sel==1)) && b==B_FX){
@@ -1621,6 +1629,50 @@ static void ui_notices(void)
     }
 }
 
+#if FELUCCA_SAMPLER_ONLY
+/* Live recording is one undo (SAVE held) per pass of the pattern: a pass that wrote something becomes the new
+ * starting point at the next one, so the undo takes away the last overdub only (Bubba's idea). */
+static void ko_overdub_poll(void)
+{
+    static uint8_t part=0xFFu,was;
+    static uint32_t sig;
+    uint32_t p=song.sel;
+    if(!((song.rec>>p)&1u))for(p=0;p<SAMPLER_PARTS && !((song.rec>>p)&1u);p++) {}
+    if(p>=SAMPLER_PARTS || !song.playing || chain.running){part=0xFFu;return;}
+    track_t *t=&trk[p];uint32_t at=t->seq_idx;
+    if(p!=part || (at<was && steps_sig(t)!=sig)) {
+        step_undo_take(t,0);undo_mot_tag=0;sig=steps_sig(t);part=(uint8_t)p;
+    }
+    was=(uint8_t)at;
+}
+/* Main loop: every effect's tail to silence, a piece at a time so that the audio interrupt is never kept waiting. */
+static void fx_silence(void)
+{
+    uint32_t i, on = song.g[G_DFDBK];
+    song.g[G_DFDBK] = 0;                                /* what is not cleared yet must not come round again */
+    for (i = 0; i < DLY_LEN; i += 2048u) {
+        fm1_irq_off();
+        memset(dly_buf + i, 0, 4096u);
+        fm1_irq_on();
+    }
+    fm1_irq_off();
+    memset(cho_buf, 0, sizeof cho_buf);
+    rev_clear();
+    song.g[G_DFDBK] = (int16_t)on;
+    fm1_irq_on();
+}
+/* PLAY held 0.7 s: stop, end every voice and note, then empty the delay, chorus and reverb (JIANT's PANIC). */
+static void ko_panic_poll(void)
+{
+    static uint32_t since,fired;static uint8_t done;
+    if(fired && fm1_ms-fired>=40u && (!voices_busy() || fm1_ms-fired>=600u)) {fired=0;fx_silence();}   /* (a release still feeds them) */
+    if(!((fm1_in.buttons>>panel.btn[B_PLAY])&1u) || ui.layer || ko.view==33){since=0;done=0;return;}
+    if(!since)since=fm1_ms|1u;
+    else if(!done && fm1_ms-since>=700u) {
+        done=1;fired=fm1_ms|1u;transport_req=2;panic_req=(1u<<NTRK)-1u;ui_message("PANIC / ALL SOUND OFF");
+    }
+}
+#endif
 static void ui_input(void)
 {
     midi_take();
@@ -1646,7 +1698,7 @@ static void ui_input(void)
     /* On the waveform SEL taps open patterns; SEL plus a key auditions the end. */
     static uint8_t tail_down;
     uint32_t tail_button=1u<<panel.btn[B_SCL];
-    int steps_here=ko_home() && song.grid==5u && !ui.menu && !ui.confirm && !name_on() && !ui.uboot;
+    int steps_here=ko_home() && ko_step_page() && !ui.menu && !ui.confirm && !name_on() && !ui.uboot;
     int tail_here=ko_tail_button_mask!=0 || steps_here;
     if(tail_here && (pressed&tail_button)){tail_down=1;ko_tail_used=0;}
     if(tail_down) {
@@ -1664,6 +1716,10 @@ static void ui_input(void)
         for(uint32_t k=0;k<4;k++){int32_t delta=panel_enc(EN_K1+k);if(ko_usb.state>=4)ko_usb_trim_turn(k,delta);else ko_usb_option(k,delta);}
         enc_drop();return;
     }
+#endif
+#if FELUCCA_SAMPLER_ONLY
+    ko_overdub_poll();
+    ko_panic_poll();
 #endif
     if (panel_controller_poll && panel_controller_poll()) return;
     midi_pc_poll();                                     /* MIDI Program Change (before fm6_poll: a bank voice) */
@@ -1773,7 +1829,7 @@ static void ui_input(void)
     song.grid = (uint8_t)keys_mode();
 #if FELUCCA_KO
     if(ko_home() && (ko.view==8 || ko.view==9 || ko.view==18 || ko.view==22 || ko.view==36)) song.grid=4;
-    if(ko_home() && !transport_busy() && !(song.rec&(1u<<song.sel)) && (ko.view==7 || ko.view==14 || ko.view==24 || ko.view==31)) song.grid=5;
+    if(ko_step_entry()) song.grid=5;
 #endif
     /* The menu/dialog keys play again; NAME and pattern selection stay silent. */
     if (home == BT_TAP && ui.menu) {                    /* HOME (pressed, or held) closes the menu, from ABOUT too; */
@@ -1979,7 +2035,7 @@ static void ui_input(void)
     song.grid = (uint8_t)keys_mode();
 #if FELUCCA_KO
     if(ko_home() && (ko.view==8 || ko.view==9 || ko.view==18 || ko.view==22 || ko.view==36)) song.grid=4;
-    if(ko_home() && !transport_busy() && !(song.rec&(1u<<song.sel)) && (ko.view==7 || ko.view==14 || ko.view==24 || ko.view==31)) song.grid=5;
+    if(ko_step_entry()) song.grid=5;
 #endif
 #if FELUCCA_SAMPLER_ONLY
     if(steps_here && song.grid==5u && !lay && (fm1_in.buttons&tail_button)) {
@@ -2011,7 +2067,7 @@ static void ui_input(void)
             if(!found)ui_message("ADD NOTE IN ROLL FIRST");
         }
     }
-    if(ko_home() && !transport_busy() && !(song.rec&(1u<<song.sel)) && (ko.view==7 || ko.view==14)) {
+    if(ko_step_entry() && (ko.view==7 || ko.view==14)) {
         for(uint32_t key=0;key<27;key++) if((notes>>key)&1u) {
             int32_t pad=ko_pad(key);if(pad<0 || (song.sel==1 && pad>=16)) continue;
             uint32_t step=ko_seq[song.sel].cursor;step_undo_take(TSEL,0);

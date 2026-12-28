@@ -197,10 +197,11 @@ static struct {
  int32_t predictor,index;
  volatile uint32_t preview;int32_t preview_pred,preview_index;
  uint16_t level;uint8_t clipped;
- uint8_t half,target,triggered,pad,page[256];int8_t wave[1024];
+ uint8_t half,target,triggered,pad,slow,phase;int16_t past[2];uint8_t page[256];int8_t wave[1024];
 } ko_usb __attribute__((section(".pool")));
-static struct {uint8_t threshold,seconds,bars,reclaim,monitor;} ko_rec_options __attribute__((section(".pool")));
+static struct {uint8_t threshold,seconds,bars,reclaim,monitor,slow;} ko_rec_options __attribute__((section(".pool")));
 static void ko_usb_option(uint32_t k,int32_t delta);
+static uint32_t ko_usb_slow(void),ko_usb_seconds(uint32_t samples),ko_usb_ms(uint32_t samples);
 static uint32_t ko_usb_remaining(void);
 static void ko_usb_audio(uint32_t n);
 static void ko_usb_meter(void);

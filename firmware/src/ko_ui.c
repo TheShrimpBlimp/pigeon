@@ -162,6 +162,14 @@ static void ko_fx_reset(void)
 }
 /* On the step pages a held SEL turns the white keys into the sixteen steps shown: one key selects its step, and a
  * later key pressed while it is held stretches its notes up to there (X0X's gesture). */
+static uint8_t ko_step_play;
+static int ko_step_page(void) { return ko.view==7 || ko.view==14 || ko.view==24 || ko.view==31; }
+/* The keys enter steps: stopped, or while the pattern plays with SEL + REC on (Felix Gebhard's idea in Felucca). */
+static int ko_step_entry(void)
+{
+    return ko_home() && ko_step_page() && !(song.rec&(1u<<song.sel)) &&
+        (!transport_busy() || (ko_step_play && song.playing && !chain.running));
+}
 static uint32_t ko_step_base(void) { return ko_seq[song.sel].cursor/16u*16u; }
 static void ko_stretch(uint32_t from,uint32_t to)
 {
@@ -393,7 +401,7 @@ static void ko_knob(uint32_t k, int32_t s)
         else if (k==1) {
             if (transport_busy()) ui_message("STOP TO CHANGE TIMING");
             else { ko_seq[song.sel].end_mode=(uint8_t)(s>0);ko.dirty=1;ko.revision++; memset(ko_seq[song.sel].age,0,sizeof ko_seq[song.sel].age); }
-        } else if (k==2 && !transport_busy()) ko_seq[song.sel].cursor=(uint8_t)clamp((int32_t)ko_seq[song.sel].cursor+s,0,t->p[P_SLEN]-1);
+        } else if (k==2 && (!transport_busy() || ko_step_entry())) ko_seq[song.sel].cursor=(uint8_t)clamp((int32_t)ko_seq[song.sel].cursor+s,0,t->p[P_SLEN]-1);
         else if (k==3) {
             if (transport_busy()) ui_message("STOP TO CHANGE LENGTH");
             else { step_undo_take(t,0x6500u);t->p[P_SLEN]=(int16_t)clamp(t->p[P_SLEN]+s,1,NSTEP);
@@ -545,6 +553,18 @@ static const voice_t *ko_latest_voice(void)
         if(v->active && v->s[6]==1 && (!latest || (int32_t)(v->age-latest->age)>0)) latest=v; }
     return latest;
 }
+/* Cut the sounding chop where it is playing, and stay with it: tap along to chop by ear (Bubba's idea). */
+static int ko_tap_cut(void)
+{
+    const voice_t *v=ko_latest_voice();
+    if(!v)return 0;
+    uint32_t j=((uint32_t)v->s[4]>>8)&63u,at=v->ph[0];const ko_table_t *d=ko_table();
+    if(j<d->n && at>=d->chop[j].a+SLC_MIN && at+SLC_MIN<=d->chop[j].b) {
+        ko_select(j);ko.cursor=at;
+        ui_message(ko_split()?"CUT":"32 CHOPS IS THE MOST");
+    } else ui_message("TOO CLOSE TO THE EDGE");
+    ui.force=1;return 1;
+}
 /* Reuse the existing canvas. Each changed column lands with its final colours,
  * without a background clear before the waveform or markers. */
 static int16_t ko_marks[4]={-1,-1,-1,-1};
@@ -597,6 +617,7 @@ static const char *ko_seq_status(void)
     if(ko_fill)return "FILL / RELEASE ARP TO END";
     if(seq_counting()) return "COUNT-IN / OCT STEP SIZE";
     if(song.rec & (1u<<song.sel)) return song.playing ? "RECORDING / OCT STEP SIZE" : "REC ARMED / OCT STEP SIZE";
+    if(song.playing && ko_step_play)return "PLAYING / KEYS WRITE STEPS";
     return song.playing ? "PLAYING / OCT STEP SIZE" : "STOPPED / REC TO ARM";
 }
 /* PIGEON piano roll: note/chop keys vertically, sixteen of up to 64 steps horizontally.
@@ -633,7 +654,7 @@ static void ko_seq_draw(int force)
 {
     ko_line(199,ko_seq_status(),T_THEME);
     static uint32_t state[16];
-    uint32_t current=song.playing ? TSEL->seq_idx : ko_seq[song.sel].cursor;
+    uint32_t current=song.playing && !ko_step_entry() ? TSEL->seq_idx : ko_seq[song.sel].cursor;
     uint32_t base=(current/16u)*16u, length=TSEL->p[P_SLEN];
     char status[48], value[12];fmt_int(value,length);
     str_cpy(status,ko_piano_roll[song.sel]?"ROLL / K4 LEN ":"K4 LENGTH ",sizeof status);str_cpy(status+str_len(status),value,sizeof status-str_len(status));
@@ -846,10 +867,10 @@ static void ko_draw(void)
 #endif
 #if FELUCCA_USB_SAMPLE
     else if(ko.view==33){
-        ko_page("USB SAMPLER","",ko_usb.state>=5?"CONFIRM ABOVE / LFO BACK":ko_usb.state==4?"ENV RETRY / SEL KEEP / LFO DROP":"ENV REC/STOP / LFO DROP");
+        ko_page("USB SAMPLER","",ko_usb.state>=5?"CONFIRM ABOVE / LFO BACK":ko_usb.state==4?"ENV RETRY / SEL KEEP / LFO DROP":ko_usb.state || song.sel==1?"ENV REC/STOP / LFO DROP":ko_usb_slow()?"ENV REC / EDIT RATE 11K":"ENV REC / EDIT RATE 22K");
         if((ko_usb.state?ko_usb.target:song.sel==1?2:song.sel==2)==2)ko_value(66,"DRUM PAD ",(ko_usb.state?ko_usb.pad:ko_kit_pad)+1);
         else ko_line(66,(ko_usb.state?ko_usb.target:song.sel==2)?"DESTINATION SONG 2":"DESTINATION SONG 1",T_MID);
-        if(ko_usb.state>=4){ko_value(80,"K1 START ms ",ko_usb.trim_a*20u/441u);ko_value(102,"K2 END ms ",ko_usb.trim_b*20u/441u);}
+        if(ko_usb.state>=4){ko_value(80,"K1 START ms ",ko_usb_ms(ko_usb.trim_a));ko_value(102,"K2 END ms ",ko_usb_ms(ko_usb.trim_b));}
         else {ko_value(80,"INPUT / 100: ",ko_usb.level);
         ko_line(102,ko_usb.clipped?"CLIP / LOWER HOST LEVEL":usb_sample.alt?"INPUT READY":"SELECT USB AUDIO OUT",T_MID);}
         const char *status=ko_usb.state==1?(ko_usb.triggered?"RECORDING":"WAITING FOR AUDIO"):ko_usb.state==2?"FINISHING":ko_usb.state==4?(ko_usb.preview?"PLAYING / PLAY STOP":"READY / PLAY LISTEN"):ko_usb.state==5?"REPLACE? SEL YES / LFO BACK":ko_usb.state==6?"RETRY? ENV YES / LFO BACK":ko_usb.state==3?"TAKE FAILED":ko_rec_options.reclaim?"RECLAIM? SEL YES / LFO NO":"ENV START / FX EXIT";
@@ -858,7 +879,7 @@ static void ko_draw(void)
             ko_value(154,"K1 THRESHOLD % ",ko_rec_options.threshold);
             ko_value(178,ko_rec_options.bars?"K3 BARS ":"K2 SECONDS ",ko_rec_options.bars?ko_rec_options.bars:ko_rec_options.seconds);
         } else {
-            ko_value(154,ko_usb.state>=4?"KEEP ms ":"REC SEC ",ko_usb.state>=4?(ko_usb.trim_b-ko_usb.trim_a)*20u/441u:ko_usb.samples/22050u);
+            ko_value(154,ko_usb.state>=4?"KEEP ms ":"REC SEC ",ko_usb.state>=4?ko_usb_ms(ko_usb.trim_b-ko_usb.trim_a):ko_usb_seconds(ko_usb.samples));
             ko_value(178,"LEFT SEC ",ko_usb_remaining());
         }
         if(ko_usb.state==3)ko_line(205,ko_usb.error==11?"USB STREAM RESET":ko_usb.error==12?"USB PACKET ERROR":ko_usb.error==13?"USB RECORD BUFFER FULL":ko_usb.error==14?"USB RECEIVE OVERRUN":ko_usb.error==15?"USB DISCONNECTED":ko_usb.error==16?"USB SUSPENDED":ko_usb.error==1?"NO USB STREAM":ko_usb.error==2?"TAKE TOO SHORT":"FLASH ERROR",T_MID);
@@ -923,7 +944,7 @@ static void ko_draw(void)
         ko_fx_number(0,"K1 SOURCE",ko.selected+1,"",0);ko_fx_number(1,"K2 DESTINATION",ko_copy_chop+1,"",0);
         ko_card(2,"K3 TURN RIGHT","SWAP");ko_card(3,"K4 TURN RIGHT","MOVE");
     } else if(ko.view==20) {
-        ko_page("CHOP / COPY + SPLIT", "REC COPY WHOLE CHOP", "SEL KEEP / ENV MOVE / FX GROUPS");
+        ko_page("CHOP / COPY + SPLIT", "REC COPY / EDIT CUT AS IT PLAYS", "SEL KEEP / ENV MOVE / FX GROUPS");
         ko_fx_number(0,"K1 TARGET",ko.selected+1,"",0);ko_fx_number(1,"K2 COPY FROM",ko_copy_chop+1,"",0);
         ko_card(2,"K3 + / -","DUPE / SPLIT");ko_card(3,"K4 + / -","SET / MERGE");
     }

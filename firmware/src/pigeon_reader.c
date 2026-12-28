@@ -175,13 +175,13 @@ static void pr_snapshot(void)
     case 33:
         pr_add(pr.context,sizeof pr.context,ko_usb.state==1?", recording":ko_usb.state==2?", finishing":ko_usb.state==4?", take ready":ko_usb.state==5?", confirm replace":ko_usb.state==6?", confirm retry":ko_usb.state==3?", take failed":", ready");
         if(ko_usb.state>=4){
-            for(uint32_t k=0;k<4;k++)pr_num(k,k&1u?"trim end":"trim start",(k&1u?ko_usb.trim_b:ko_usb.trim_a)*20u/441u,"milliseconds");
+            for(uint32_t k=0;k<4;k++)pr_num(k,k&1u?"trim end":"trim start",ko_usb_ms(k&1u?ko_usb.trim_b:ko_usb.trim_a),"milliseconds");
         } else {
             if(!ko_usb.state){pr_num(0,"start threshold",ko_rec_options.threshold,"percent");pr_num(1,"duration",ko_rec_options.seconds,"seconds");pr_num(2,"duration",ko_rec_options.bars,"bars");pr_num(3,"monitor",ko_rec_options.monitor,"percent");}
-            pr_num(0,"captured",ko_usb.samples/22050u,"seconds");pr_num(1,"remaining",ko_usb_remaining(),"seconds");
+            pr_num(0,"captured",ko_usb_seconds(ko_usb.samples),"seconds");pr_num(1,"remaining",ko_usb_remaining(),"seconds");
             pr_num(2,"input",ko_usb.level,"percent");pr_num(3,"monitor",ko_rec_options.monitor,"percent");
         }
-        str_cpy(pr.detail,"Mono 22050 hertz. Envelope records, stops or retries. Play auditions. Knobs 1 and 2 trim start and end by 1 millisecond; 3 and 4 by 100. Select keeps, then confirms. L F O backs out of prompts, otherwise discards. Effects exits.",sizeof pr.detail);break;
+        str_cpy(pr.detail,ko_usb_slow()?"Mono 11025 hertz. ":"Mono 22050 hertz. ",sizeof pr.detail);pr_add(pr.detail,sizeof pr.detail,"Edit changes the rate of a song take. Envelope records, stops or retries. Play auditions. Knobs 1 and 2 trim start and end by 1 millisecond; 3 and 4 by 100. Select keeps, then confirms. L F O backs out of prompts, otherwise discards. Effects exits.");break;
 #endif
 #if FELUCCA_KO_MAINT
     case 34:

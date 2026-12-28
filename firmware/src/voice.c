@@ -255,7 +255,18 @@ static voice_t *voice_alloc(track_t *t, uint32_t note)
     for (i = 0; i < np; i++)                             /* the lowest held note is protected */
         if (t->v[i].gate && (low == np || t->v[i].note < t->v[low].note))
             low = i;
+#if FELUCCA_SAMPLER_ONLY
+    if (ko_kit(t))                                      /* a kit protects its first pad, the kick, instead (SLOOP's idea) */
+        for (i = 0, low = np; i < np; i++)
+            if (t->v[i].note == 60u)
+                low = i;
+#endif
     for (i = 0; i < np; i++)                             /* oldest released (not one fading out for another part) */
+#if FELUCCA_SAMPLER_ONLY
+        if (ko_kit(t) && i == low)
+            continue;
+        else
+#endif
         if (!t->v[i].gate && t->v[i].stage != 4u && (best == np || t->v[i].age < t->v[best].age))
             best = i;
     if (best == np)

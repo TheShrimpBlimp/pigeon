@@ -23,6 +23,7 @@ static void feed(uint32_t packets){
  uint8_t data[46];for(uint32_t i=0;i<23;i++){int16_t n=(int16_t)((i%8)*3000-10000);data[i*2]=(uint8_t)n;data[i*2+1]=(uint8_t)(n>>8);}
  while(packets-- && ko_usb.state==1){usb_sample_take(data,sizeof data);ko_usb_poll();}
 }
+static uint8_t kept_bank[sizeof bank_flash];
 static void keep_take(void){ko_usb_save();ko_usb_save();}
 #ifndef KO_USB_TEST_MAIN
 #define KO_USB_TEST_MAIN main
@@ -103,6 +104,17 @@ int KO_USB_TEST_MAIN(void){
  while(ko_usb.state==2)ko_usb_poll();bad+=check("capacity stops without writing past reserved audio",ko_usb.state==4 && ko_usb.samples==512 && ko_usb.written==256);ko_usb_discard();
  usb_sample_reset(1);ko_usb_start();fail_write=1;feed(100);fail_write=0;
  bad+=check("program failure rejects take and preserves original header",ko_usb.state==3 && ko_bank_active);ko_usb_discard();
+ ko.view=33;ko_rec_options.seconds=0;ko_rec_options.bars=0;uint32_t left=ko_usb_remaining();page_tap(B_EDIT);
+ bad+=check("EDIT halves the rate and doubles the time",ko_rec_options.slow && ko_usb_remaining()>=left*2 && ko_usb_remaining()<=left*2+1);
+ ko_rec_options.seconds=1;usb_sample_reset(1);ko_usb_start();feed(3000);while(ko_usb.state==2)ko_usb_poll();
+ bad+=check("a one second limit is one second at 11 kHz",ko_usb.state==4 && ko_usb.samples==11025 && ko_usb_seconds(ko_usb.samples)==1 && ko_usb_ms(ko_usb.samples)==1000);
+ ko_usb_audition();uint32_t blocks=0;while(ko_usb.preview && blocks<5000){ko_usb_audio(CTL);blocks++;}
+ bad+=check("its audition lasts one second",blocks*CTL>=44100 && blocks*CTL<44100+2*CTL);
+ ko_usb_trim_turn(0,1);bad+=check("trimming still moves by a millisecond",ko_usb.trim_a==11);ko_usb_trim_turn(0,-1);
+ memcpy(kept_bank,bank_flash,sizeof kept_bank);keep_take();const slc_src_t *slow_src=slc_get(ko_src());
+ bad+=check("the bank records its rate and plays at it",ko_bank_active && ko_bank.rate==11025 && ko_bank.samples==11025 && slow_src && slow_src->len==11025);
+ bad+=check("a bank with a half-rate take survives a scan",(ko_bank_scan(),ko_bank_active && ko_bank.rate==11025));
+ memcpy(bank_flash,kept_bank,sizeof kept_bank);ko_bank_scan();ko_prepare();song.sel=1;bad+=check("pads stay at the full rate",!ko_usb_slow());song.sel=0;ko_rec_options.slow=0;ko_rec_options.seconds=0;ko.view=0;
  uint32_t prior_used=ko_bank.used,prior_erases=erases;ko_bank.used=KO_BANK_SIZE-8192u;
  bank_flash[ko_usb_phys(KO_BANK_SIZE-8192u)]=0;bank_flash[ko_usb_phys(KO_BANK_SIZE-4096u)+4095u]=0;
  usb_sample_reset(1);ko_usb_start();

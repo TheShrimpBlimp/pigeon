@@ -7,6 +7,10 @@ static ko_table_t *ko_edit(void)
     ko_table_t *d = &ko.table[ko.current ^ 1u];
     *d = *ko_table(); return d;
 }
+/* A split puts a chop in after ko_split_j, from sample ko_split_at: voices sounding past it move along with it. */
+static uint32_t ko_split_j=KO_CHOPS,ko_split_at;
+static uint32_t motion_guard(void);
+static void motion_unguard(uint32_t flags);
 static void ko_publish(int dirty)
 {
     if (dirty && memcmp(ko_table(), &ko.table[ko.current ^ 1u], sizeof(ko_table_t))) {
@@ -22,7 +26,14 @@ static void ko_publish(int dirty)
         else c->play_st=slc_state_at(src,ko_play_pos(c));
     }
     __asm__ volatile("" ::: "memory");
+    uint32_t guard=motion_guard();
     ko.current ^= 1u; ko.revision++;
+    if(ko_split_j<KO_CHOPS)for(uint32_t vi=0;vi<NVOICE;vi++) {
+        voice_t *v=&trk[ko_id()?2:0].v[vi];uint32_t j=((uint32_t)v->s[4]>>8)&63u;
+        if(v->active && ((uint32_t)v->s[4]&KO_VOICE) && (j>ko_split_j || (j==ko_split_j && v->ph[0]>=ko_split_at)))v->s[4]+=1<<8;
+    }
+    ko_split_j=KO_CHOPS;
+    motion_unguard(guard);
     if(dirty)for(uint32_t vi=0;vi<NVOICE;vi++)ko_blend_data(ko_id())[vi].ready=0;
     if (dirty) ko.dirty = 1;
 }
@@ -215,6 +226,7 @@ static int ko_split(void)
     for (uint32_t k = d->n; k > j + 1u; k--) d->chop[k] = d->chop[k - 1u];
     d->chop[j + 1u] = *c; d->chop[j + 1u].a = at;
     d->chop[j + 1u].st = slc_state_at(slc_get(ko_src()), at); c->b = at; d->n++;
+    ko_split_j=j;ko_split_at=at;
     ko_publish(1); ko_select(j + 1u); return 1;
 }
 static int ko_join(void)
