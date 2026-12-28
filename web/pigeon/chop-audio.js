@@ -9,5 +9,5 @@ export function chopPreview(pcm,c,rate,loop=false){
  let n=loop?Math.min(192,Math.floor(len/2),Math.floor((c.xfade||0)*rate/1000)):0;
  for(let i=0;i<n;i++){const p=len-n+i;out[p]+=(out[i]-out[p])*(i+1)/n;}
  const point=Math.floor(len*(c.play||0)/65536),start=c.play?(c.reverse?len-1-point:point):0;
- return {pcm:out,start,loopStart:n,playbackRate:2**(((c.pitch||0)+(c.cents||0)/100)/12),mapPosition:p=>c.reverse?c.b-1-p:c.a+p};
+ return {pcm:out,pan:c.pan||0,start,loopStart:n,playbackRate:2**(((c.pitch||0)+(c.cents||0)/100)/12),mapPosition:p=>c.reverse?c.b-1-p:c.a+p};
 }

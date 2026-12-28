@@ -70,7 +70,7 @@ export function arrangeWorkspace() {
     song.querySelector('.wave-help').textContent='Drag to select · Backspace deletes · S splits · Scroll to zoom · Drag clips to reorder';
   }
   const chop = $('chop-wave').closest('section'); chop.id='chop-workspace';
-  const playbackFields = ['chop-playpoint','chop-reverse','chop-cents','chop-gain','chop-xfade','chop-choke','chop-pitch','chop-attack','chop-release','chop-mode','chop-loop'].map(n=>$(n).closest('label'));
+  const playbackFields = ['chop-playpoint','chop-reverse','chop-cents','chop-gain','chop-pan','chop-xfade','chop-choke','chop-pitch','chop-attack','chop-release','chop-mode','chop-loop'].map(n=>$(n).closest('label'));
   const playbackSettings = fold('Chop playback settings', [group('Playback',playbackFields),group('Playback tools',['chop-point-cursor','chop-point-reset','chop-normalize'].map($))]);
   const assign = fold('Copy, move & detect chops', [
     group('Detect',[$('chop-sensitivity').closest('label'),$('chop-auto')]),

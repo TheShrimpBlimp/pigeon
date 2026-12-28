@@ -228,8 +228,10 @@ function wave(canvas, pcm, starts = []) {
 async function play(pcm, rate = 22050, loop = false, wave = null, offset = 0, options = {}) {
   const c = await context();
   playing?.stop();
-  const b = c.createBuffer(1, pcm.length, rate);
+  // A chop's pan turns the far side down, as the firmware does; the near side keeps its level.
+  const pan=options.pan||0,b = c.createBuffer(pan?2:1, pcm.length, rate);
   b.copyToChannel(pcm, 0);
+  if(pan){const far=1-Math.abs(pan)/(pan<0?64:63);b.copyToChannel(pcm.map(n=>n*far),pan<0?1:0);if(pan>0)b.copyToChannel(pcm,1);}
   playing = c.createBufferSource();
   playing.buffer = b;
   playing.connect(c.destination);
