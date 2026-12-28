@@ -5,7 +5,7 @@ import {component,inspect,crc} from './bank.js';
 import {normalizedGain,chopPreview} from './chop-audio.js';
 import {sessionInfo,replacementNotice} from './session-info.js';
 const image=new Uint8Array(fs.readFileSync(new URL('../../build/ko-fixtures/minute-mp3.kob',import.meta.url)));
-const c={empty:0,a:100,b:10000,pitch:-2,flags:4096,play:32768,reverse:1,cents:-37,gain:768,xfade:8};
+const c={empty:0,a:100,b:10000,pitch:-2,flags:4096,play:32768,reverse:1,cents:-37,gain:768,xfade:8,pan:0};
 const edited=saveChops(image,1,[c,{...c,a:200,b:9000,reverse:0,play:12345}]);
 assert.deepEqual(songChops(edited,1)[0],c);assert.equal(songChops(edited,1)[1].reverse,0);
 assert.deepEqual(component(image,1).song,component(edited,1).song,'metadata editing must not alter compressed audio');

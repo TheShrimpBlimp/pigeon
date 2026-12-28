@@ -70,9 +70,19 @@ export function editors(api) {
     $("chop-loop").value = c.flags & 1 ? 0 : 1;
     wave.set(pcm, c.a, c.b);
   }
+  // An open chop page shows its waveform without being asked. The button stays, for when decoding failed.
+  async function show() {
+    const image = api.bank(), from = slot;
+    if (pcm || !chops.length || !image || !$("chop-wave").offsetParent) return;
+    try {
+      const audio = await api.songAudio(from);
+      if (!pcm && image === api.bank() && from === slot) { pcm = audio.pcm; wave.set(pcm, chops[chop].a, chops[chop].b); }
+    } catch { /* the button reports it */ }
+  }
   function refresh() {
     const image = api.bank();
     if (image !== loaded) {
+      setTimeout(show);   // after an edit that brings its own audio back
       loaded = image;
       pcm = null;
       wave.set(null);
@@ -397,5 +407,5 @@ export function editors(api) {
       api.saveArchive("pigeon-edited-session.pigeon", api.archive());
       api.status("Full session saved");
     });
-  return { refresh };
+  return { refresh, show };
 }

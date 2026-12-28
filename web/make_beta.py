@@ -51,14 +51,14 @@ def sample_tool(out, title):
     (tool / "install-count.js").write_text("// The beta does not count installs.\nexport async function recordInstall() {}\n"
                                            "export async function flushInstallCounts() {}\n", encoding="utf-8")
     edit(tool / "manifest.webmanifest", ('"PIGEON FM1 Sampler"', '"PIGEON FM1 Sampler beta"'), ('"short_name": "PIGEON"', '"short_name": "PIGEON beta"'))
-    # The emulator on the site is the public one: it neither has 1.0's sound nor sees this library.
-    edit(tool / "layout.js", ("Save it, try it in the emulator, or send it", "Save it or send it"))
+    # The emulator on the site is the public one: it neither has 1.0's sound nor sees this library, so its button is hidden.
     html = (tool / "index.html").read_text(encoding="utf-8")
     html, n = re.subn(r"<title>.*?</title>", f'<meta name="robots" content="noindex, nofollow, noarchive"><title>PIGEON {title} · sample tool</title>', html, flags=re.S)
     html, m = re.subn(r'<nav aria-label="Main">.*?</nav>', '<nav aria-label="Main"><a href="../../">Installer and tutorial</a>'
                       '<a href="../../PIGEON_CONTROLS.md">Controls</a><a href="../../../webapp/pigeon/">Public sample tool</a></nav>', html, flags=re.S)
     if (n, m) != (1, 1):
         raise SystemExit("the sample tool's title or navigation was not found; update make_beta.py")
+    html = swap(html, "PIGEON 0.5 CANDIDATE / M-VAVE FM1", f"PIGEON {title} / M-VAVE FM1")
     html = swap(html, "PIGEON / FM1 SAMPLER FIRMWARE", f"PIGEON {title} / TEST BUILD")
     html = swap(html, '<button id="open-emulator" data-bank>', '<button id="open-emulator" data-bank style="display:none">')
     html = html.replace('href="../../webapp/emu/"', 'href="../../../webapp/emu/"').replace('href="../../webapp/pigeon/"', 'href="./"')
