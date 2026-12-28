@@ -166,3 +166,10 @@ adaptations; the MPL text is in `LICENSES/MPL-2.0.txt`.
 startup, reference main `165d177`, GPL-3.0-only. The safe-start breadcrumb design
 was informed by JIANT `8684ab3`. The short/full update identity follows the
 PERF-1 / felucca-bsp / X0X interoperability scheme. Original notices remain.
+
+## USB sampling, boot checksum and MIDI port fixes
+
+[tinmadetongs](https://github.com/tinmadetongs/pigeon) contributed the USB endpoint 4
+receive limit and landing buffer, its register-level test, the boot file checksum that
+leaves out the writable sample pool, and installing through the selected MIDI ports
+(revision `2b115c4`, GPL-3.0-only).

@@ -103,3 +103,19 @@ m-bootloader automatically.
 
 Follow the [1.0 hardware matrix](PIGEON_V10_HARDWARE_TEST.md) for installation,
 full-power-cycle save readback and subsequent upgrades on each chip type.
+
+## Boot checksum and m-bootloader
+
+Up to 0.5.0-beta.1 the application's declared boot file covered the KOPOOL3 sample
+extent. The stock bootloader does not check that file, but
+[m-bootloader](https://github.com/jvitkauskas/m-bootloader) 2.x and later does, so
+saving samples there could make it report a damaged or incomplete application.
+The boot file now ends at 0x5F000, before the sample pool. The stub still checks
+the commit marker and the whole body.
+
+The directory entry changed, so the **first update to a build with this fix rewrites
+sector 0x4000 once** and renews the short first-sector gap described above. Later
+updates with the same stub leave that sector alone. Back up first, fully charge the
+instrument and keep the cable connected. Contributed by
+[tinmadetongs](https://github.com/tinmadetongs/pigeon), who reported clean USB
+sampling and normal cold starts on one FM-1 with m-bootloader 2.4.
