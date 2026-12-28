@@ -83,7 +83,8 @@ website, beside the public release and without changing it:
 .venv/bin/python web/make_beta.py build/pigeon.fwsc WEBSITE/dist/client develop/pigeon-v1.0
 ```
 
-It writes `beta/` with the page, the package, its licences and the source of the
+It writes `beta/` with the page, the sample tool (with its own browser library and
+offline cache), the package, its licences and the source of the
 given commit, which must have the firmware the package was built from. The label
 comes from `project_identity.h`. The page is not linked and asks search engines
 to stay away, but anybody with the address can open it once the website is deployed.
